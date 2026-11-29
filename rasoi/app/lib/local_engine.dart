@@ -636,12 +636,11 @@ Map<String, dynamic> familyNutrition(Nutrition per, int adults, int kids) {
   return {'per_adult': f(1), 'per_kid': f(kKidPortion), 'total': f(adults + kids * kKidPortion), 'estimated': true};
 }
 
-const Map<double, String> _fractions = {0.25: '¼', 0.5: '½', 0.75: '¾', 0.33: '⅓', 0.67: '⅔'};
+const Map<int, String> _fractions = {25: '¼', 50: '½', 75: '¾', 33: '⅓', 67: '⅔'}; // hundredths
 
 String fmtQty(double q) {
   final whole = q.floor();
-  final frac = ((q - whole) * 100).round() / 100;
-  final f = _fractions[frac];
+  final f = _fractions[((q - whole) * 100).round()];
   if (f != null) return whole > 0 ? '$whole$f' : f;
   final r = (q * 100).round() / 100;
   return r == r.roundToDouble() ? r.toInt().toString() : r.toString();
