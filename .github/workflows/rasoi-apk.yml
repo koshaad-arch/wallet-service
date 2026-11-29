@@ -1,0 +1,59 @@
+name: Build Rasoi APK
+# Builds the Rasoi Android APK on every push to the rasoi-app branch and publishes it as a pre-release.
+
+on:
+  push:
+    branches: [rasoi-app]
+    paths: ['rasoi/app/**', '.github/workflows/rasoi-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rasoi/app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project files
+        run: flutter create --org com.koshagandhi --project-name rasoi_app --platforms android .
+
+      - run: flutter pub get
+
+      - name: Analyze (report only)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+
+      - run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rasoi-apk
+          path: rasoi/app/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish APK as a GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rasoi-v1.0.${{ github.run_number }}
+          name: Rasoi APK (build ${{ github.run_number }})
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          body: Release APK of the Rasoi app (signed with the debug key). Download app-release.apk below and install it on your Android phone.
+          files: rasoi/app/build/app/outputs/flutter-apk/app-release.apk
