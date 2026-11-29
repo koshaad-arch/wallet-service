@@ -1,0 +1,708 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:sqflite/sqflite.dart';
+
+import 'api.dart';
+import 'models.dart';
+
+/// Runs the recipe "API" entirely on the phone, against the bundled SQLite file.
+/// Mirrors the server endpoints so the rest of the app does not care where data comes from.
+class LocalEngine implements RecipeService {
+  LocalEngine(this.db);
+  final Database db;
+
+  // ------------------------------------------------------------------ helpers
+  final Map<int, List<String>> _chunkCache = {};
+  final List<int> _chunkOrder = [];
+  Set<int>? _pantryIds;
+
+  Future<List<String>> _chunk(int id) async {
+    final hit = _chunkCache[id];
+    if (hit != null) return hit;
+    final rows = await db.rawQuery('SELECT data FROM chunks WHERE id = ?', [id]);
+    if (rows.isEmpty) throw ApiException('Recipe data is missing');
+    final bytes = rows.first['data'] as List<int>;
+    final text = utf8.decode(ZLibDecoder(raw: true).convert(bytes));
+    final lines = text.split('\n');
+    _chunkCache[id] = lines;
+    _chunkOrder.add(id);
+    if (_chunkOrder.length > 24) _chunkCache.remove(_chunkOrder.removeAt(0));
+    return lines;
+  }
+
+  Future<Map<String, dynamic>> _doc(int chunk, int pos) async {
+    final lines = await _chunk(chunk);
+    return Map<String, dynamic>.from(jsonDecode(lines[pos]) as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> _docsFor(List<Map<String, Object?>> rows) async {
+    final out = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      out.add(await _doc(toI(r['chunk']), toI(r['pos'])));
+    }
+    return out;
+  }
+
+  Future<Set<int>> _pantry() async {
+    if (_pantryIds != null) return _pantryIds!;
+    final rows = await db.rawQuery('SELECT id FROM ingredients WHERE is_pantry = 1');
+    _pantryIds = rows.map((r) => toI(r['id'])).toSet();
+    return _pantryIds!;
+  }
+
+  static List<String> _csv(String? v) =>
+      v == null || v.isEmpty ? <String>[] : v.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+  static int? _int(String? v) => v == null || v.isEmpty ? null : int.tryParse(v);
+
+  static Map<String, dynamic> summary(Map<String, dynamic> d) {
+    final time = toMap(d['time']);
+    final n = toMap(d['nutrition_per_serving']);
+    return {
+      'id': d['id'],
+      'slug': d['slug'],
+      'name': d['name'],
+      'english_name': d['english_name'],
+      'description': d['description'],
+      'cuisine': d['cuisine'],
+      'region': d['region'],
+      'course': d['course'],
+      'category': d['category'],
+      'main_ingredient': d['main_ingredient'],
+      'total_minutes': time['total_minutes'],
+      'difficulty': d['difficulty'],
+      'spice_level': d['spice_level'],
+      'cooking_method': d['cooking_method'],
+      'calories_per_serving': n['kcal'],
+      'nutrition_per_serving': n,
+      'servings': d['servings'],
+      'diet': d['diet'],
+      'allergens': d['allergens'],
+      'tags': d['tags'],
+      'variant': d['variant'],
+      'image_url': null,
+    };
+  }
+
+  // ------------------------------------------------------------------ ingredients
+  /// Resolve terms like "aloo", "pyaz", "rice", "potato" to groups of ingredient ids.
+  Future<({List<List<int>> groups, List<String> unknown})> _resolve(List<String> terms) async {
+    final groups = <List<int>>[];
+    final unknown = <String>[];
+    for (final raw in terms) {
+      final t = raw.toLowerCase().trim();
+      if (t.isEmpty) continue;
+      final k = t.replaceAll(RegExp(r'[\s-]+'), '_');
+      List<int> ids = (await db.rawQuery('SELECT id FROM ingredients WHERE key = ?', [k])).map((r) => toI(r['id'])).toList();
+      if (ids.isEmpty) {
+        ids = (await db.rawQuery('SELECT ingredient_id id FROM ingredient_aliases WHERE alias = ?', [t])).map((r) => toI(r['id'])).toList();
+      }
+      if (ids.isEmpty && t.endsWith('s')) {
+        ids = (await db.rawQuery('SELECT ingredient_id id FROM ingredient_aliases WHERE alias = ?', [t.substring(0, t.length - 1)]))
+            .map((r) => toI(r['id']))
+            .toList();
+      }
+      if (ids.isEmpty) {
+        ids = (await db.rawQuery('SELECT id FROM ingredients WHERE LOWER(name) LIKE ? ORDER BY recipe_count DESC LIMIT 1', ['%$t%']))
+            .map((r) => toI(r['id']))
+            .toList();
+      }
+      if (ids.isEmpty && t.length >= 3) {
+        ids = (await db.rawQuery(
+          'SELECT a.ingredient_id id FROM ingredient_aliases a JOIN ingredients i ON i.id = a.ingredient_id WHERE a.alias LIKE ? ORDER BY i.recipe_count DESC LIMIT 1',
+          ['$t%'],
+        ))
+            .map((r) => toI(r['id']))
+            .toList();
+      }
+      if (ids.isEmpty) {
+        unknown.add(raw);
+      } else {
+        groups.add(ids.toSet().toList());
+      }
+    }
+    return (groups: groups, unknown: unknown);
+  }
+
+  // ------------------------------------------------------------------ filters
+  static const _dietCols = {
+    'vegan': 'is_vegan',
+    'jain': 'is_jain',
+    'no_onion_garlic': 'is_no_onion_garlic',
+    'gluten_free': 'is_gluten_free',
+    'dairy_free': 'is_dairy_free',
+    'nut_free': 'is_nut_free',
+    'vrat': 'is_vrat',
+  };
+
+  /// Builds a WHERE clause (table alias `r`) from API-style query parameters.
+  Future<({String where, List<Object?> args})> _filters(
+    Map<String, String?> q, {
+    List<String>? categories,
+    List<String>? courses,
+    List<String>? names,
+    String? zone,
+  }) async {
+    final w = <String>[];
+    final a = <Object?>[];
+    void inList(String col, List<String> vals, {bool nocase = true}) {
+      if (vals.isEmpty) return;
+      w.add('$col${nocase ? ' COLLATE NOCASE' : ''} IN (${List.filled(vals.length, '?').join(',')})');
+      a.addAll(vals);
+    }
+
+    inList('r.course', _csv(q['course']));
+    inList('r.category', _csv(q['category']));
+    inList('r.cuisine', _csv(q['cuisine']));
+    inList('r.zone', _csv(q['zone']));
+    inList('r.cooking_method', _csv(q['cooking_method']));
+    inList('r.difficulty', _csv(q['difficulty']));
+    if (categories != null) inList('r.category', categories, nocase: false);
+    if (courses != null) inList('r.course', courses, nocase: false);
+    if (names != null) inList('r.name', names, nocase: false);
+    if (zone != null) {
+      w.add('r.zone = ?');
+      a.add(zone);
+    }
+    for (final d in _csv(q['diet'])) {
+      final col = _dietCols[d.toLowerCase()];
+      if (col != null) w.add('r.$col = 1');
+    }
+    for (final al in _csv(q['exclude_allergens'])) {
+      if (al == 'dairy') w.add('r.is_dairy_free = 1');
+      if (al == 'gluten') w.add('r.is_gluten_free = 1');
+      if (al == 'tree_nuts' || al == 'peanut') w.add('r.is_nut_free = 1');
+      if (al == 'sesame' || al == 'soy') {
+        final keys = al == 'sesame' ? ['sesame', 'sesame_oil', 'goda_masala', 'kolhapuri_masala'] : ['tofu', 'soya_chunks', 'soy_sauce'];
+        w.add('r.id NOT IN (SELECT ri.recipe_id FROM recipe_ingredients ri JOIN ingredients i ON i.id = ri.ingredient_id WHERE i.key IN (${List.filled(keys.length, '?').join(',')}))');
+        a.addAll(keys);
+      }
+    }
+    void numFilter(String key, String sql) {
+      final v = _int(q[key]);
+      if (v != null) {
+        w.add(sql);
+        a.add(v);
+      }
+    }
+
+    numFilter('max_time', 'r.total_time <= ?');
+    numFilter('max_calories', 'r.calories <= ?');
+    numFilter('min_calories', 'r.calories >= ?');
+    numFilter('min_protein', 'r.protein >= ?');
+    numFilter('spice_max', 'r.spice_level <= ?');
+    numFilter('spice_min', 'r.spice_level >= ?');
+    numFilter('max_ingredients', 'r.ingredient_count <= ?');
+    if (q['no_soaking'] == 'true') w.add('r.no_wait = 1');
+    if (q['kind'] == 'base') w.add('r.kind = 0');
+    if (q['kind'] == 'variant') w.add('r.kind = 1');
+    if (_csv(q['include_ingredients']).isNotEmpty) {
+      final res = await _resolve(_csv(q['include_ingredients']));
+      for (final g in res.groups) {
+        w.add('r.id IN (SELECT recipe_id FROM recipe_ingredients WHERE ingredient_id IN (${g.join(',')}))');
+      }
+    }
+    if (_csv(q['exclude_ingredients']).isNotEmpty) {
+      final res = await _resolve(_csv(q['exclude_ingredients']));
+      final ids = res.groups.expand((e) => e).toList();
+      if (ids.isNotEmpty) w.add('r.id NOT IN (SELECT recipe_id FROM recipe_ingredients WHERE ingredient_id IN (${ids.join(',')}))');
+    }
+    for (final t in _csv(q['tags'])) {
+      w.add('r.id IN (SELECT rt.recipe_id FROM recipe_tags rt JOIN tags t ON t.id = rt.tag_id WHERE t.tag = ?)');
+      a.add(t.toLowerCase());
+    }
+    final terms = (q['q'] ?? '').toLowerCase().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).take(6).toList();
+    for (final t in terms) {
+      w.add('r.search LIKE ?');
+      a.add('%$t%');
+    }
+    return (where: w.isEmpty ? '' : 'WHERE ${w.join(' AND ')}', args: a);
+  }
+
+  static const _sorts = {
+    'id': 'r.id',
+    'name': 'r.name',
+    'total_time': 'r.total_time',
+    'calories': 'r.calories',
+    'protein': 'r.protein',
+    'spice_level': 'r.spice_level',
+    'ingredient_count': 'r.ingredient_count',
+  };
+
+  // ------------------------------------------------------------------ RecipeService
+  @override
+  Future<bool> ping() async => true;
+
+  @override
+  Future<({List<RecipeSummary> items, int total})> search(Map<String, String?> params, {int page = 1}) async {
+    final f = await _filters(params);
+    final total = toI((await db.rawQuery('SELECT COUNT(*) c FROM recipes r ${f.where}', f.args)).first['c']);
+    final q = (params['q'] ?? '').trim().toLowerCase();
+    final sort = params['sort'];
+    final desc = (params['order'] ?? (sort == 'protein' ? 'desc' : 'asc')).toLowerCase() == 'desc';
+    String order;
+    final args = [...f.args];
+    if ((sort == null || sort == 'relevance') && q.isNotEmpty) {
+      order = 'ORDER BY (LOWER(r.name) LIKE ?) DESC, (LOWER(r.name) LIKE ?) DESC, r.kind, LENGTH(r.name), r.id';
+      args.addAll(['$q%', '%$q%']);
+    } else {
+      order = 'ORDER BY ${_sorts[sort] ?? 'r.id'} ${desc ? 'DESC' : 'ASC'}, r.id';
+    }
+    final rows = await db.rawQuery('SELECT r.chunk, r.pos FROM recipes r ${f.where} $order LIMIT 20 OFFSET ?', [...args, (page - 1) * 20]);
+    final docs = await _docsFor(rows);
+    return (items: docs.map((d) => RecipeSummary(summary(d))).toList(), total: total);
+  }
+
+  Future<Map<String, Object?>?> _row(String idOrSlug) async {
+    final isId = RegExp(r'^\d+$').hasMatch(idOrSlug);
+    final rows = await db.rawQuery(
+      'SELECT id, chunk, pos, base_id FROM recipes WHERE ${isId ? 'id' : 'slug'} = ?',
+      [isId ? int.parse(idOrSlug) : idOrSlug],
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  @override
+  Future<RecipeDetail> recipe(String idOrSlug, {int? adults, int? kids}) async {
+    final row = await _row(idOrSlug);
+    if (row == null) throw ApiException('Recipe not found');
+    var doc = await _doc(toI(row['chunk']), toI(row['pos']));
+    if (adults != null || kids != null) {
+      final a = adults ?? 0;
+      final k = kids ?? 0;
+      final servings = familyServings(a, k);
+      doc = scaleDoc(doc, servings);
+      doc['family'] = {
+        'adults': a,
+        'kids': k,
+        'servings': servings,
+        'kid_portion': kKidPortion,
+        'nutrition': familyNutrition(Nutrition.fromJson(doc['nutrition_per_serving']), a, k),
+      };
+    }
+    return RecipeDetail(doc);
+  }
+
+  @override
+  Future<List<RecipeSummary>> variants(int id) async {
+    final row = await _row('$id');
+    if (row == null) return [];
+    final base = row['base_id'] == null ? id : toI(row['base_id']);
+    final rows = await db.rawQuery('SELECT chunk, pos FROM recipes WHERE id = ? OR base_id = ? ORDER BY id', [base, base]);
+    return (await _docsFor(rows)).map((d) => RecipeSummary(summary(d))).toList();
+  }
+
+  static int _seedOf(String s) {
+    var a = 7;
+    for (final c in s.codeUnits) {
+      a = (a * 31 + c) & 0xFFFFFFFF;
+    }
+    return a == 0 ? 1 : a;
+  }
+
+  @override
+  Future<List<RecipeSummary>> random({String? seed, int count = 1, Map<String, String> filters = const {}}) async {
+    final f = await _filters(filters);
+    final total = toI((await db.rawQuery('SELECT COUNT(*) c FROM recipes r ${f.where}', f.args)).first['c']);
+    if (total == 0) return [];
+    var s = seed == null ? DateTime.now().microsecondsSinceEpoch & 0xFFFFFFFF : _seedOf(seed);
+    double next() {
+      s = (s * 1664525 + 1013904223) & 0xFFFFFFFF;
+      return s / 4294967296.0;
+    }
+
+    final picks = <int>{};
+    final want = count < total ? count : total;
+    while (picks.length < want) {
+      picks.add((next() * total).floor());
+    }
+    final out = <RecipeSummary>[];
+    for (final off in picks) {
+      final rows = await db.rawQuery('SELECT r.chunk, r.pos FROM recipes r ${f.where} ORDER BY r.id LIMIT 1 OFFSET ?', [...f.args, off]);
+      if (rows.isNotEmpty) out.add(RecipeSummary(summary(await _doc(toI(rows.first['chunk']), toI(rows.first['pos'])))));
+    }
+    return out;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> suggest(String q) async {
+    final t = q.trim().toLowerCase();
+    if (t.length < 2) return [];
+    final rows = await db.rawQuery(
+      "SELECT id, slug, name, course FROM recipes WHERE LOWER(name) LIKE ? OR LOWER(name) LIKE ? "
+      'ORDER BY (LOWER(name) LIKE ?) DESC, kind, LENGTH(name) LIMIT 8',
+      ['$t%', '% $t%', '$t%'],
+    );
+    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+  }
+
+  @override
+  Future<List<Ingredient>> ingredients() async {
+    final rows = await db.rawQuery('SELECT key, name, category, aliases, is_pantry, recipe_count FROM ingredients ORDER BY recipe_count DESC');
+    return rows
+        .map((r) => Ingredient.fromJson({
+              'key': r['key'],
+              'name': r['name'],
+              'category': r['category'],
+              'aliases': jsonDecode((r['aliases'] ?? '[]') as String),
+              'is_pantry': toI(r['is_pantry']) == 1,
+              'recipe_count': r['recipe_count'],
+            }))
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> taxonomy() async {
+    Future<List<Map<String, dynamic>>> facet(String col) async => (await db.rawQuery(
+          'SELECT $col AS value, COUNT(*) AS count FROM recipes WHERE $col IS NOT NULL GROUP BY $col ORDER BY count DESC',
+        ))
+            .map((r) => Map<String, dynamic>.from(r))
+            .toList();
+    return {
+      'courses': await facet('course'),
+      'categories': await facet('category'),
+      'cuisines': await facet('cuisine'),
+      'zones': await facet('zone'),
+    };
+  }
+
+  @override
+  Future<({List<RecipeSummary> items, List<Map<String, dynamic>> matches, int total})> byIngredients({
+    required List<String> have,
+    int maxMissing = 2,
+    Map<String, String> filters = const {},
+    int page = 1,
+  }) async {
+    final res = await _resolve(have);
+    final ids = res.groups.expand((e) => e).toSet().toList();
+    if (ids.isEmpty) {
+      throw ApiException(res.unknown.isEmpty ? 'Add some ingredients first' : 'Could not recognise: ${res.unknown.join(', ')}');
+    }
+    final f = await _filters(filters);
+    final base = 'FROM (SELECT recipe_id, COUNT(*) matched FROM recipe_ingredients WHERE ingredient_id IN (${ids.join(',')}) '
+        'AND ingredient_id NOT IN (SELECT id FROM ingredients WHERE is_pantry = 1) GROUP BY recipe_id) m '
+        'JOIN recipes r ON r.id = m.recipe_id ${f.where.isEmpty ? 'WHERE' : '${f.where} AND'} (r.core_count - m.matched) <= ?';
+    final total = toI((await db.rawQuery('SELECT COUNT(*) c $base', [...f.args, maxMissing])).first['c']);
+    final rows = await db.rawQuery(
+      'SELECT r.chunk, r.pos, m.matched, r.core_count $base ORDER BY (r.core_count - m.matched), r.kind, m.matched DESC, r.id LIMIT 20 OFFSET ?',
+      [...f.args, maxMissing, (page - 1) * 20],
+    );
+    final pantry = await _pantry();
+    final pantryKeys = await _keysFor(pantry);
+    final haveKeys = await _keysFor(ids.toSet());
+    final items = <RecipeSummary>[];
+    final matches = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final d = await _doc(toI(r['chunk']), toI(r['pos']));
+      final ings = ((d['ingredients'] as List?) ?? const []).map((e) => toMap(e)).toList();
+      final missing = ings
+          .where((i) => !pantryKeys.contains(i['key']) && !haveKeys.contains(i['key']))
+          .map((i) => i['name'].toString())
+          .toSet()
+          .toList();
+      items.add(RecipeSummary(summary(d)));
+      matches.add({'matched_core_ingredients': r['matched'], 'core_ingredients': r['core_count'], 'missing': missing});
+    }
+    return (items: items, matches: matches, total: total);
+  }
+
+  final Map<String, Set<String>> _keyCache = {};
+  Future<Set<String>> _keysFor(Set<int> ids) async {
+    if (ids.isEmpty) return {};
+    final cacheKey = (ids.toList()..sort()).join(',');
+    final hit = _keyCache[cacheKey];
+    if (hit != null) return hit;
+    final rows = await db.rawQuery('SELECT key FROM ingredients WHERE id IN ($cacheKey)');
+    final s = rows.map((r) => r['key'].toString()).toSet();
+    _keyCache[cacheKey] = s;
+    return s;
+  }
+
+  // ------------------------------------------------------------------ meals
+  static const _rotiRice = ['Phulka', 'Ghee Phulka', 'Jowar Bhakri', 'Bajra Rotla', 'Missi Roti', 'Tandoori Roti', 'Ragi Rotti', 'Jeera Rice', 'Makki Ki Roti'];
+  static const _roti = ['Phulka', 'Ghee Phulka', 'Jowar Bhakri', 'Bajra Rotla', 'Missi Roti', 'Ragi Rotti', 'Makki Ki Roti', 'Tandoori Roti'];
+
+  static final Map<String, List<_Template>> _templates = {
+    'lunch': [
+      _Template('Sabzi, Dal & Roti Thali', [
+        _Slot('Sabzi', categories: ['Dry Sabzi', 'Curry'], match: true),
+        _Slot('Dal', categories: ['Dal', 'Kadhi', 'Legume Curry'], match: true),
+        _Slot('Roti / Rice', names: _rotiRice),
+        _Slot('Side', categories: ['Raita', 'Salad']),
+      ]),
+      _Template('Curry & Pulao', [
+        _Slot('Curry', categories: ['Restaurant Curry', 'Curry', 'Legume Curry'], match: true),
+        _Slot('Rice', categories: ['Pulao'], match: true),
+        _Slot('Side', categories: ['Raita', 'Salad']),
+      ]),
+      _Template('South Indian Meals', [
+        _Slot('Sambar / Rasam', categories: ['Sambar', 'Rasam'], match: true),
+        _Slot('Poriyal', categories: ['Dry Sabzi'], zone: 'South', match: true),
+        _Slot('Rice', categories: ['Variety Rice']),
+        _Slot('Side', categories: ['Pachadi', 'Raita']),
+      ]),
+      _Template('Biryani Lunch', [
+        _Slot('Biryani', categories: ['Biryani'], match: true),
+        _Slot('Raita', categories: ['Raita']),
+      ]),
+    ],
+    'dinner': [
+      _Template('Light Sabzi & Roti', [
+        _Slot('Sabzi', categories: ['Dry Sabzi', 'Curry', 'Restaurant Curry'], match: true),
+        _Slot('Roti', names: _roti),
+        _Slot('Dal / Soup', categories: ['Dal', 'Soup', 'Shorba']),
+      ]),
+      _Template('One-Pot Comfort', [
+        _Slot('One-pot', categories: ['Khichdi', 'Pulao'], match: true),
+        _Slot('Side', categories: ['Raita', 'Kadhi', 'Soup']),
+      ]),
+      _Template('Paratha Night', [
+        _Slot('Paratha', categories: ['Stuffed Paratha', 'Paratha', 'Thepla'], match: true),
+        _Slot('Side', categories: ['Raita', 'Chutney', 'Pickle']),
+      ]),
+      _Template('Dosa / Idli Night', [
+        _Slot('Tiffin', categories: ['Dosa', 'Uttapam', 'Idli'], match: true),
+        _Slot('Sambar', categories: ['Sambar']),
+        _Slot('Chutney', categories: ['Chutney']),
+      ]),
+    ],
+    'breakfast': [
+      _Template('Breakfast & a Drink', [
+        _Slot('Breakfast', courses: ['Breakfast'], match: true),
+        _Slot('Drink', categories: ['Chai', 'Coffee', 'Lassi', 'Smoothie', 'Milkshake', 'Hot Milk']),
+      ]),
+    ],
+    'snack': [
+      _Template('Evening Snack & Chai', [
+        _Slot('Snack', courses: ['Snack', 'Starter'], match: true),
+        _Slot('Drink', categories: ['Chai', 'Coffee', 'Sharbat & Cooler', 'Lassi']),
+      ]),
+    ],
+  };
+
+  static const _exotic =
+      "(r.name LIKE '%Millet%' OR r.name LIKE '%Quinoa%' OR r.name LIKE '%Brown%' OR r.name LIKE '%Dalia %' OR r.name LIKE '%Samak%')";
+
+  Future<List<({Map<String, dynamic> doc, int matched})>> _pool(
+    _Slot slot,
+    List<int> have,
+    Map<String, String?> filters,
+    int seed, {
+    bool requireMatch = false,
+  }) async {
+    final f = await _filters(filters, categories: slot.categories, courses: slot.courses, names: slot.names, zone: slot.zone);
+    final mult = (seed % 9973) + 7;
+    final exoticOk = (await _keysFor(have.toSet())).any((k) => RegExp('millet|quinoa|brown_rice|dalia|samak').hasMatch(k));
+    final join = have.isEmpty
+        ? ''
+        : 'LEFT JOIN (SELECT recipe_id, COUNT(*) matched FROM recipe_ingredients WHERE ingredient_id IN (${have.join(',')}) '
+            'AND ingredient_id NOT IN (SELECT id FROM ingredients WHERE is_pantry = 1) GROUP BY recipe_id) m ON m.recipe_id = r.id';
+    final matched = have.isEmpty ? '0' : 'COALESCE(m.matched, 0)';
+    var where = f.where;
+    if (requireMatch && have.isNotEmpty) where = where.isEmpty ? 'WHERE m.matched >= 1' : '$where AND m.matched >= 1';
+    final rows = await db.rawQuery(
+      'SELECT r.chunk, r.pos, $matched matched FROM recipes r $join $where '
+      'ORDER BY (r.core_count - $matched), ${exoticOk ? '0' : _exotic}, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
+      f.args,
+    );
+    final out = <({Map<String, dynamic> doc, int matched})>[];
+    for (final r in rows) {
+      out.add((doc: await _doc(toI(r['chunk']), toI(r['pos'])), matched: toI(r['matched'])));
+    }
+    return out;
+  }
+
+  @override
+  Future<({List<MealOption> meals, List<String> unrecognized, int servings})> suggestMeals({
+    required String meal,
+    required List<String> have,
+    required int adults,
+    required int kids,
+    bool kidFriendly = true,
+    Map<String, String> filters = const {},
+    String? seed,
+    int count = 6,
+  }) async {
+    final templates = _templates[meal] ?? _templates['lunch']!;
+    final res = await _resolve(have);
+    final haveIds = res.groups.expand((e) => e).toSet().toList();
+    final haveKeys = await _keysFor(haveIds.toSet());
+    final pantryKeys = await _keysFor(await _pantry());
+    final servings = familyServings(adults, kids);
+    final f = <String, String?>{...filters};
+    if (kidFriendly && kids > 0) {
+      final cur = _int(f['spice_max']) ?? 5;
+      f['spice_max'] = '${cur < 2 ? cur : 2}';
+    }
+    if (meal == 'dinner' && f['max_calories'] == null) f['max_calories'] = '550';
+    f['kind'] ??= 'base';
+    final s0 = _seedOf(seed ?? '${DateTime.now().microsecondsSinceEpoch}');
+    var rnd = s0;
+    double next() {
+      rnd = (rnd * 1664525 + 1013904223) & 0xFFFFFFFF;
+      return rnd / 4294967296.0;
+    }
+
+    final pools = <String, List<({Map<String, dynamic> doc, int matched})>>{};
+    final used = <int>{};
+    final meals = <MealOption>[];
+    for (var i = 0; i < count * 3 && meals.length < count; i++) {
+      final t = templates[(i + s0 % templates.length) % templates.length];
+      final items = <({Map<String, dynamic> doc, _Slot slot})>[];
+      var ok = true;
+      for (final slot in t.slots) {
+        final key = '${t.title}|${slot.role}';
+        if (!pools.containsKey(key)) {
+          final req = slot.match && haveIds.isNotEmpty;
+          var p = await _pool(slot, haveIds, f, s0 + i, requireMatch: req);
+          if (p.isEmpty && f['kind'] == 'base') p = await _pool(slot, haveIds, {...f, 'kind': null}, s0 + i, requireMatch: req);
+          if (p.isEmpty && req) p = await _pool(slot, haveIds, f, s0 + i);
+          pools[key] = p;
+        }
+        final p = pools[key]!.where((c) => !used.contains(toI(c.doc['id']))).toList();
+        if (p.isEmpty) {
+          if (slot.match) {
+            ok = false;
+            break;
+          }
+          continue;
+        }
+        final topN = haveIds.isNotEmpty ? (p.length < (slot.match ? 4 : 6) ? p.length : (slot.match ? 4 : 6)) : (p.length < 12 ? p.length : 12);
+        items.add((doc: p[(next() * topN).floor()].doc, slot: slot));
+      }
+      if (!ok || items.isEmpty) continue;
+      for (final it in items) {
+        if (it.slot.match) used.add(toI(it.doc['id']));
+      }
+      var per = const Nutrition();
+      final missing = <String>{};
+      for (final it in items) {
+        per = per + Nutrition.fromJson(it.doc['nutrition_per_serving']);
+      }
+      List<Map<String, dynamic>> ingsOf(Map<String, dynamic> d) => ((d['ingredients'] as List?) ?? const []).map((e) => toMap(e)).toList();
+      final itemMaps = items.map((it) {
+        final ings = ingsOf(it.doc);
+        final miss = ings.where((g) => !pantryKeys.contains(g['key']) && !haveKeys.contains(g['key'])).map((g) => g['name'].toString()).toSet().toList();
+        missing.addAll(miss);
+        final uses = ings.where((g) => haveKeys.contains(g['key'])).map((g) => g['name'].toString()).toSet().toList();
+        return {'role': it.slot.role, 'recipe': summary(it.doc), 'servings': servings, 'missing': miss, 'uses_your': uses};
+      }).toList();
+      final maxTime = items.map((it) => toI(toMap(it.doc['time'])['total_minutes'])).fold<int>(0, (a, b) => a > b ? a : b);
+      meals.add(MealOption({
+        'id': '$meal-${i + 1}',
+        'title': t.title,
+        'meal': meal,
+        'items': itemMaps,
+        'total_minutes_estimate': maxTime + (items.length > 1 ? 10 : 0),
+        'family': {'adults': adults, 'kids': kids, 'servings': servings, 'nutrition': familyNutrition(per, adults, kids)},
+        'missing_ingredients': missing.toList(),
+      }));
+    }
+    return (meals: meals, unrecognized: res.unknown, servings: servings);
+  }
+}
+
+class _Slot {
+  const _Slot(this.role, {this.categories, this.courses, this.names, this.zone, this.match = false});
+  final String role;
+  final List<String>? categories;
+  final List<String>? courses;
+  final List<String>? names;
+  final String? zone;
+  final bool match;
+}
+
+class _Template {
+  const _Template(this.title, this.slots);
+  final String title;
+  final List<_Slot> slots;
+}
+
+// -------------------------------------------------------------------- family scaling
+const double kKidPortion = 0.6;
+
+int familyServings(int adults, int kids) {
+  final s = (adults + kids * kKidPortion).ceil();
+  return s < 1 ? 1 : s;
+}
+
+Map<String, dynamic> familyNutrition(Nutrition per, int adults, int kids) {
+  Map<String, double> f(double m) {
+    double r(double v) => (v * m * 10).roundToDouble() / 10;
+    return {'kcal': r(per.kcal), 'protein': r(per.protein), 'carbs': r(per.carbs), 'fat': r(per.fat), 'fiber': r(per.fiber)};
+  }
+
+  return {'per_adult': f(1), 'per_kid': f(kKidPortion), 'total': f(adults + kids * kKidPortion), 'estimated': true};
+}
+
+const Map<double, String> _fractions = {0.25: '¼', 0.5: '½', 0.75: '¾', 0.33: '⅓', 0.67: '⅔'};
+
+String fmtQty(double q) {
+  final whole = q.floor();
+  final frac = ((q - whole) * 100).round() / 100;
+  final f = _fractions[frac];
+  if (f != null) return whole > 0 ? '$whole$f' : f;
+  final r = (q * 100).round() / 100;
+  return r == r.roundToDouble() ? r.toInt().toString() : r.toString();
+}
+
+const Map<String, String> _plurals = {
+  'Bay leaf': 'Bay leaves',
+  'Green cardamom': 'Green cardamom pods',
+  'Black cardamom': 'Black cardamom pods',
+};
+
+String pluralName(String name) {
+  final p = _plurals[name];
+  if (p != null) return p;
+  final m = RegExp(r'^([^(,]+?)(\s*\(.*)?$').firstMatch(name);
+  if (m == null) return name;
+  var w = m.group(1)!;
+  final rest = m.group(2) ?? '';
+  if (w.endsWith('s')) return name;
+  if (w.endsWith('o')) {
+    w = '${w}es';
+  } else if (RegExp(r'[^aeiou]y$').hasMatch(w)) {
+    w = '${w.substring(0, w.length - 1)}ies';
+  } else {
+    w = '${w}s';
+  }
+  return w + rest;
+}
+
+/// Scale ingredient quantities to [servings], like the server's ?servings=.
+Map<String, dynamic> scaleDoc(Map<String, dynamic> doc, int servings) {
+  final from = toI(doc['servings']);
+  if (from <= 0 || from == servings) return doc;
+  final f = servings / from;
+  double round(double q, String? unit) {
+    if (unit == 'pcs' || unit == 'sprig' || unit == 'pinch') {
+      final v = (q * 2).round() / 2;
+      return v < 0.5 ? 0.5 : v;
+    }
+    if (unit == 'g' || unit == 'ml') {
+      final v = (q / 5).round() * 5.0;
+      return v == 0 ? 5 : v;
+    }
+    final v = (q * 4).round() / 4;
+    return v == 0 ? 0.25 : v;
+  }
+
+  final ings = ((doc['ingredients'] as List?) ?? const []).map((e) {
+    final i = toMap(e);
+    if (i['quantity'] == null) return i;
+    final unit = i['unit']?.toString();
+    final qn = round(toD(i['quantity']) * f, unit);
+    final name = i['name'].toString();
+    final nm = unit == 'pcs' && qn > 1 ? pluralName(name) : name;
+    final note = i['note'];
+    return {
+      ...i,
+      'quantity': qn,
+      'approx_grams': (toD(i['approx_grams']) * f).round(),
+      'display': '${fmtQty(qn)}${unit != null && unit != 'pcs' ? ' $unit' : ''} $nm${note != null ? ', $note' : ''}',
+    };
+  }).toList();
+  return {...doc, 'servings': servings, 'scaled_from_servings': from, 'ingredients': ings};
+}

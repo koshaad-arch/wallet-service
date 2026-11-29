@@ -4,11 +4,64 @@ import 'screens/home_shell.dart';
 import 'screens/onboarding.dart';
 import 'state.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final state = AppState();
-  await state.load();
-  runApp(RasoiApp(state: state));
+  runApp(const BootApp());
+}
+
+/// Shows a short splash while the bundled recipe database is prepared (first launch only takes a few seconds).
+class BootApp extends StatefulWidget {
+  const BootApp({super.key});
+  @override
+  State<BootApp> createState() => _BootAppState();
+}
+
+class _BootAppState extends State<BootApp> {
+  late final Future<AppState> _boot = _init();
+
+  Future<AppState> _init() async {
+    final s = AppState();
+    await s.load();
+    return s;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<AppState>(
+      future: _boot,
+      builder: (context, snap) {
+        if (snap.hasData) return RasoiApp(state: snap.data!);
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: _light,
+          darkTheme: _dark,
+          home: Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('🍛', style: TextStyle(fontSize: 72)),
+                    const SizedBox(height: 16),
+                    Text('Rasoi', style: _light.textTheme.headlineMedium),
+                    const SizedBox(height: 24),
+                    if (snap.hasError)
+                      Text('Could not open the recipe book: ${snap.error}', textAlign: TextAlign.center)
+                    else ...[
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 16),
+                      const Text('Getting 100,000 recipes ready…', textAlign: TextAlign.center),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 ThemeData buildTheme(Brightness b) {

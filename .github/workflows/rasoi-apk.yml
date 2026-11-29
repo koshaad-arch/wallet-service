@@ -4,7 +4,7 @@ name: Build Rasoi APK
 on:
   push:
     branches: [rasoi-app]
-    paths: ['rasoi/app/**', '.github/workflows/rasoi-apk.yml']
+    paths: ['rasoi/**', '.github/workflows/rasoi-apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -18,6 +18,20 @@ jobs:
         working-directory: rasoi/app
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the recipe database and bundle it into the app
+        working-directory: rasoi/api
+        run: |
+          npm ci
+          node scripts/validate.js
+          node scripts/build-mobile-db.js ../app/assets/recipes.db
+
+      - name: SQLite for engine tests
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
 
       - uses: actions/setup-java@v4
         with:
@@ -55,5 +69,5 @@ jobs:
           name: Rasoi APK (build ${{ github.run_number }})
           prerelease: true
           target_commitish: ${{ github.sha }}
-          body: Release APK of the Rasoi app (signed with the debug key). Download app-release.apk below and install it on your Android phone.
+          body: Rasoi with all 100,000 recipes built in (works offline). Signed with the debug key. Download app-release.apk below and install it on your Android phone.
           files: rasoi/app/build/app/outputs/flutter-apk/app-release.apk

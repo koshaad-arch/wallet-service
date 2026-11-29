@@ -10,3 +10,5 @@ android/local.properties
 android/app/debug
 android/app/profile
 android/app/release
+assets/recipes.db
+assets/recipes.version

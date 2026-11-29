@@ -114,8 +114,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onSelectionChanged: (v) => s.setTheme(v.first),
             ),
           ),
-          header('Recipe server'),
-          Padding(
+          header('Recipes'),
+          SwitchListTile(
+            secondary: const Icon(Icons.cloud_outlined),
+            title: const Text('Use an online recipe server'),
+            subtitle: Text(s.useServer
+                ? 'Getting recipes from ${s.apiBase}'
+                : 'Off — all 100,000 recipes are built into the app and work offline'),
+            value: s.useServer,
+            onChanged: (v) => s.setUseServer(v),
+          ),
+          if (s.useServer) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

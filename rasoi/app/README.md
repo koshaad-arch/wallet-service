@@ -1,6 +1,6 @@
 # Rasoi: Indian vegetarian meal ideas from what is in your kitchen
 
-An Android app (Flutter) built on the **Indian Vegetarian Recipes API** (100,000 recipes).
+An Android app (Flutter) with all **100,000 Indian vegetarian recipes built in**. It works fully offline, with no server needed. You can optionally switch to an online server running the Indian Vegetarian Recipes API in Settings.
 
 **How it works:** type, tap or say your ingredients, choose **breakfast, lunch, snack or dinner**, say how many **adults and kids** you are cooking for, and Rasoi suggests complete meals. A lunch might be a sabzi, a dal, a roti or rice, and a raita. Quantities are scaled for your family, and nutrition is shown per adult, per kid and for the whole family.
 
@@ -18,7 +18,9 @@ An Android app (Flutter) built on the **Indian Vegetarian Recipes API** (100,000
 | **Saved** | Favourites (**available offline**), recently viewed, and your cooking history |
 | **Settings** | Family size, diet (Jain, vegan, no onion/garlic, gluten-free), allergies, pantry, light/dark theme, server address with a connection test, and the welcome tour |
 
-## 1. Run the API
+## 1. (Optional) Run the API
+
+Not needed: the app has the recipes built in. To use a server instead, turn on *Settings → Use an online recipe server*.
 
 In the `indian-veg-recipes-api` project:
 
@@ -34,7 +36,8 @@ The app needs the latest API version, which adds `/meals/suggest`, family scalin
 Requirements: Flutter 3.22 or newer, Android Studio (or the Android SDK), and an emulator or a phone with USB debugging.
 
 ```bash
-cd rasoi_app
+cd rasoi/api && npm install && node scripts/build-mobile-db.js ../app/assets/recipes.db   # bundles the recipes
+cd ../app
 setup_android.bat        # Windows   (or ./setup_android.sh on macOS/Linux)
 flutter run
 ```

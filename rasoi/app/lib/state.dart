@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'local_db.dart';
+import 'local_engine.dart';
 import 'models.dart';
 
 /// Default server: 10.0.2.2 is your computer when running in the Android emulator.
@@ -50,7 +52,9 @@ int _clampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
 
 class AppState extends ChangeNotifier {
   late SharedPreferences _prefs;
-  late ApiClient api;
+  late RecipeService api;
+  late LocalEngine local;
+  bool useServer = false; // false = recipes built into the app (works offline)
 
   // Settings & profile
   String apiBase = kDefaultApi;
@@ -81,7 +85,9 @@ class AppState extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     apiBase = _prefs.getString('apiBase') ?? kDefaultApi;
     apiKey = _prefs.getString('apiKey') ?? '';
-    api = ApiClient(apiBase, apiKey: apiKey);
+    useServer = _prefs.getBool('useServer') ?? false;
+    local = LocalEngine(await openBundledDb(_prefs));
+    api = useServer ? ApiClient(apiBase, apiKey: apiKey) : local;
     onboarded = _prefs.getBool('onboarded') ?? false;
     adults = _prefs.getInt('adults') ?? 2;
     kids = _prefs.getInt('kids') ?? 0;
@@ -173,9 +179,17 @@ class AppState extends ChangeNotifier {
   Future<void> setServer(String base, String key) async {
     apiBase = base.trim();
     apiKey = key.trim();
-    api = ApiClient(apiBase, apiKey: apiKey);
+    if (useServer) api = ApiClient(apiBase, apiKey: apiKey);
     await _prefs.setString('apiBase', apiBase);
     await _prefs.setString('apiKey', apiKey);
+    _changed();
+    refreshCatalog();
+  }
+
+  Future<void> setUseServer(bool v) async {
+    useServer = v;
+    api = v ? ApiClient(apiBase, apiKey: apiKey) : local;
+    await _prefs.setBool('useServer', v);
     _changed();
     refreshCatalog();
   }
