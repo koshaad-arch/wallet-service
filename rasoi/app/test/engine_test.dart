@@ -11,7 +11,7 @@ void main() {
 
   setUpAll(() async {
     sqfliteFfiInit();
-    final db = await databaseFactoryFfi.openDatabase(dbFile.path, options: OpenDatabaseOptions(readOnly: true));
+    final db = await databaseFactoryFfi.openDatabase(dbFile.absolute.path, options: OpenDatabaseOptions(readOnly: true));
     engine = LocalEngine(db);
   });
 
