@@ -1,0 +1,300 @@
+'use strict';
+/**
+ * Ingredient registry.
+ * Nutrition values are approximate, per 100 g (kcal, protein g, carbs g, fat g, fibre g),
+ * compiled from common food-composition references (IFCT / USDA style averages).
+ * They are ESTIMATES intended for app display, not for medical/dietary use.
+ *
+ * Tags:
+ *  D = dairy            N = tree nuts        P = peanut         G = gluten
+ *  S = sesame           Y = soy              R = root/tuber (excluded in Jain diet)
+ *  O = onion/garlic     M = mushroom (excluded in Jain diet)  V = commonly allowed on vrat/upvas
+ *
+ * u = grams per household unit (tsp, tbsp, cup, pcs)
+ */
+
+const SPICE = [300, 12, 50, 10, 25];
+const S_U = { tsp: 2.5, tbsp: 7, pinch: 0.3, pcs: 1, sprig: 1 };
+const OIL_U = { tsp: 4.5, tbsp: 13, cup: 210 };
+const LIQ_U = { tsp: 5, tbsp: 15, cup: 240, ml: 1 };
+const FLOUR_U = { tbsp: 8, cup: 120 };
+const GRAIN_U = { tbsp: 12, cup: 190 };
+const DAL_U = { tbsp: 12, cup: 200 };
+
+// key: [display name, category, nutrition[5], tags, units]
+const RAW = {
+  // ---------- vegetables ----------
+  potato: ['Potato', 'vegetable', [77, 2, 17, 0.1, 2.2], 'RV', { pcs: 150, cup: 150 }],
+  cauliflower: ['Cauliflower', 'vegetable', [25, 1.9, 5, 0.3, 2], '', { pcs: 600, cup: 100 }],
+  cabbage: ['Cabbage', 'vegetable', [25, 1.3, 6, 0.1, 2.5], '', { cup: 90 }],
+  peas: ['Green peas', 'vegetable', [81, 5.4, 14, 0.4, 5.7], '', { cup: 145, tbsp: 9 }],
+  okra: ['Okra (bhindi)', 'vegetable', [33, 1.9, 7, 0.2, 3.2], '', { pcs: 12, cup: 100 }],
+  brinjal: ['Brinjal (eggplant)', 'vegetable', [25, 1, 6, 0.2, 3], '', { pcs: 80, cup: 90 }],
+  bottle_gourd: ['Bottle gourd (lauki)', 'vegetable', [15, 0.6, 3.4, 0, 0.5], '', { cup: 120 }],
+  ridge_gourd: ['Ridge gourd (turai)', 'vegetable', [20, 1.2, 4, 0.2, 1], '', { cup: 110 }],
+  bitter_gourd: ['Bitter gourd (karela)', 'vegetable', [17, 1, 3.7, 0.2, 2.8], '', { pcs: 100, cup: 95 }],
+  pumpkin: ['Red pumpkin', 'vegetable', [26, 1, 6.5, 0.1, 0.5], 'V', { cup: 120 }],
+  spinach: ['Spinach (palak)', 'leafy', [23, 2.9, 3.6, 0.4, 2.2], '', { cup: 30, bunch: 250, pcs: 3 }],
+  methi_leaves: ['Fenugreek leaves (methi)', 'leafy', [49, 4.4, 6, 0.9, 1.1], '', { cup: 25, bunch: 150 }],
+  mustard_greens: ['Mustard greens (sarson)', 'leafy', [27, 2.9, 4.7, 0.4, 3.2], '', { cup: 56, bunch: 300 }],
+  amaranth_leaves: ['Amaranth leaves (chaulai)', 'leafy', [23, 2.5, 4, 0.3, 2], '', { cup: 30, bunch: 200 }],
+  carrot: ['Carrot', 'vegetable', [41, 0.9, 10, 0.2, 2.8], 'R', { pcs: 70, cup: 120 }],
+  french_beans: ['French beans', 'vegetable', [31, 1.8, 7, 0.2, 2.7], '', { cup: 110 }],
+  cluster_beans: ['Cluster beans (gavar)', 'vegetable', [30, 3, 10, 0.4, 3], '', { cup: 100 }],
+  drumstick: ['Drumstick (moringa pods)', 'vegetable', [37, 2.1, 8.5, 0.2, 3.2], '', { pcs: 40 }],
+  raw_banana: ['Raw banana', 'vegetable', [110, 1.3, 28, 0.4, 2.3], 'V', { pcs: 150, cup: 150 }],
+  yam: ['Elephant foot yam (suran)', 'vegetable', [118, 1.5, 28, 0.2, 4], 'RV', { cup: 140 }],
+  colocasia: ['Colocasia (arbi)', 'vegetable', [112, 1.5, 26, 0.2, 4], 'R', { pcs: 40, cup: 140 }],
+  capsicum: ['Capsicum', 'vegetable', [20, 0.9, 4.6, 0.2, 1.7], '', { pcs: 120, cup: 95 }],
+  mushroom: ['Button mushrooms', 'vegetable', [22, 3.1, 3.3, 0.3, 1], 'M', { cup: 70, pcs: 18 }],
+  sweet_corn: ['Sweet corn kernels', 'vegetable', [86, 3.3, 19, 1.4, 2], '', { cup: 150 }],
+  ivy_gourd: ['Ivy gourd (tindora)', 'vegetable', [18, 1.2, 3.1, 0.1, 1.6], '', { cup: 100 }],
+  pointed_gourd: ['Pointed gourd (parwal)', 'vegetable', [20, 2, 2.2, 0.3, 3], '', { pcs: 40, cup: 100 }],
+  tinda: ['Apple gourd (tinda)', 'vegetable', [21, 1.4, 3.4, 0.2, 1.6], '', { pcs: 60, cup: 110 }],
+  beetroot: ['Beetroot', 'vegetable', [43, 1.6, 10, 0.2, 2.8], 'R', { pcs: 130, cup: 135 }],
+  radish: ['Radish (mooli)', 'vegetable', [16, 0.7, 3.4, 0.1, 1.6], 'R', { pcs: 200, cup: 115 }],
+  sweet_potato: ['Sweet potato', 'vegetable', [86, 1.6, 20, 0.1, 3], 'RV', { pcs: 180, cup: 135 }],
+  raw_jackfruit: ['Raw jackfruit', 'vegetable', [95, 1.7, 23, 0.6, 1.5], '', { cup: 150 }],
+  lotus_stem: ['Lotus stem (kamal kakdi)', 'vegetable', [74, 2.6, 17, 0.1, 4.9], 'R', { cup: 120 }],
+  baby_corn: ['Baby corn', 'vegetable', [26, 2, 5, 0.2, 2], '', { pcs: 10, cup: 100 }],
+  broccoli: ['Broccoli', 'vegetable', [34, 2.8, 7, 0.4, 2.6], '', { cup: 90 }],
+  snake_gourd: ['Snake gourd', 'vegetable', [18, 0.6, 3.3, 0.3, 0.6], '', { cup: 110 }],
+  ash_gourd: ['Ash gourd (petha)', 'vegetable', [13, 0.4, 3, 0.2, 2.9], '', { cup: 120 }],
+  banana_flower: ['Banana flower', 'vegetable', [51, 1.6, 10, 0.6, 5.7], '', { cup: 90 }],
+  long_beans: ['Long beans (chawli)', 'vegetable', [47, 2.8, 8, 0.4, 3.5], '', { cup: 100 }],
+  zucchini: ['Zucchini', 'vegetable', [17, 1.2, 3.1, 0.3, 1], '', { cup: 120, pcs: 200 }],
+  chayote: ['Chayote (chow chow)', 'vegetable', [19, 0.8, 4.5, 0.1, 1.7], '', { pcs: 200, cup: 130 }],
+  kohlrabi: ['Kohlrabi (knol khol)', 'vegetable', [27, 1.7, 6.2, 0.1, 3.6], '', { pcs: 150, cup: 135 }],
+  raw_papaya: ['Raw papaya', 'vegetable', [39, 0.6, 9.8, 0.1, 1.8], '', { cup: 140 }],
+  moringa_leaves: ['Moringa (drumstick) leaves', 'leafy', [64, 9.4, 8.3, 1.4, 2], '', { cup: 21 }],
+  mixed_veg: ['Mixed vegetables (carrot, beans, peas, cauliflower)', 'vegetable', [45, 2.3, 9, 0.3, 3], 'R', { cup: 130 }],
+  tomato: ['Tomato', 'vegetable', [18, 0.9, 3.9, 0.2, 1.2], 'V', { pcs: 100, cup: 180 }],
+  onion: ['Onion', 'vegetable', [40, 1.1, 9.3, 0.1, 1.7], 'O', { pcs: 110, cup: 160 }],
+  spring_onion: ['Spring onion', 'vegetable', [32, 1.8, 7, 0.2, 2.6], 'O', { cup: 100, tbsp: 6 }],
+  garlic: ['Garlic cloves', 'aromatic', [149, 6.4, 33, 0.5, 2.1], 'O', { pcs: 3, tsp: 3, tbsp: 9 }],
+  ginger: ['Ginger', 'aromatic', [80, 1.8, 18, 0.8, 2], 'RV', { tsp: 3, tbsp: 9, inch: 6, cup: 100 }],
+  ginger_garlic_paste: ['Ginger-garlic paste', 'aromatic', [110, 3.5, 24, 0.6, 2], 'OR', { tsp: 5, tbsp: 15 }],
+  green_chili: ['Green chillies', 'aromatic', [40, 2, 9, 0.2, 1.5], 'V', { pcs: 4 }],
+  coriander_leaves: ['Fresh coriander leaves', 'herb', [23, 2.1, 3.7, 0.5, 2.8], 'V', { tbsp: 2, cup: 16 }],
+  curry_leaves: ['Curry leaves', 'herb', [108, 6, 18, 1, 6.4], 'V', { sprig: 1, pcs: 0.1 }],
+  mint: ['Mint leaves', 'herb', [44, 3.3, 8, 0.7, 6.8], 'V', { tbsp: 2, cup: 20 }],
+  dill: ['Dill leaves (suva)', 'herb', [43, 3.5, 7, 1.1, 2.1], '', { cup: 20 }],
+  lemon: ['Lemon juice', 'souring', [22, 0.4, 7, 0.2, 0.3], 'V', { tsp: 5, tbsp: 15, pcs: 30 }],
+  cucumber: ['Cucumber', 'vegetable', [15, 0.7, 3.6, 0.1, 0.5], 'V', { pcs: 200, cup: 120 }],
+
+  // ---------- fruits ----------
+  mango: ['Ripe mango', 'fruit', [60, 0.8, 15, 0.4, 1.6], 'V', { pcs: 200, cup: 165 }],
+  raw_mango: ['Raw mango', 'fruit', [60, 0.8, 15, 0.3, 1.8], 'V', { pcs: 180, cup: 160 }],
+  banana: ['Ripe banana', 'fruit', [89, 1.1, 23, 0.3, 2.6], 'V', { pcs: 120 }],
+  apple: ['Apple', 'fruit', [52, 0.3, 14, 0.2, 2.4], 'V', { pcs: 180, cup: 125 }],
+  pomegranate: ['Pomegranate arils', 'fruit', [83, 1.7, 19, 1.2, 4], 'V', { cup: 175, tbsp: 11 }],
+  pineapple: ['Pineapple', 'fruit', [50, 0.5, 13, 0.1, 1.4], 'V', { cup: 165 }],
+  papaya: ['Papaya', 'fruit', [43, 0.5, 11, 0.3, 1.7], 'V', { cup: 145 }],
+  strawberry: ['Strawberries', 'fruit', [32, 0.7, 7.7, 0.3, 2], 'V', { cup: 150 }],
+  chikoo: ['Chikoo (sapota)', 'fruit', [83, 0.4, 20, 1.1, 5.3], 'V', { pcs: 80, cup: 240 }],
+  dates: ['Dates (seedless)', 'fruit', [282, 2.5, 75, 0.4, 8], 'V', { pcs: 8, cup: 150 }],
+  raisins: ['Raisins', 'dry_fruit', [299, 3, 79, 0.5, 3.7], 'V', { tbsp: 10, cup: 145 }],
+  orange: ['Orange juice', 'fruit', [45, 0.7, 10, 0.2, 0.2], 'V', { cup: 240 }],
+  guava: ['Guava', 'fruit', [68, 2.6, 14, 1, 5.4], 'V', { pcs: 100, cup: 165 }],
+  watermelon: ['Watermelon', 'fruit', [30, 0.6, 8, 0.2, 0.4], 'V', { cup: 150 }],
+
+  // ---------- proteins ----------
+  paneer: ['Paneer', 'protein', [265, 18, 3.6, 20, 0], 'DV', { cup: 125, g: 1 }],
+  tofu: ['Firm tofu', 'protein', [76, 8, 1.9, 4.8, 0.3], 'Y', { cup: 125 }],
+  soya_chunks: ['Soya chunks', 'protein', [345, 52, 33, 0.5, 13], 'Y', { cup: 50 }],
+  chickpeas: ['Kabuli chana (chickpeas, dry)', 'legume', [364, 19, 61, 6, 17], '', { cup: 200 }],
+  rajma: ['Rajma (kidney beans, dry)', 'legume', [333, 24, 60, 0.8, 25], '', { cup: 185 }],
+  black_chana: ['Kala chana (dry)', 'legume', [360, 20, 61, 5, 17], '', { cup: 200 }],
+  moong_whole: ['Whole green moong (dry)', 'legume', [347, 24, 63, 1.2, 16], '', DAL_U],
+  moong_sprouts: ['Moong sprouts', 'legume', [30, 3, 6, 0.2, 1.8], '', { cup: 105 }],
+  matki: ['Matki / moth beans (dry)', 'legume', [343, 23, 62, 1.6, 12], '', DAL_U],
+  matki_sprouts: ['Matki sprouts', 'legume', [60, 4.5, 11, 0.4, 4], '', { cup: 100 }],
+  white_peas: ['Dried white peas (vatana)', 'legume', [341, 24, 60, 1.2, 25], '', DAL_U],
+  lobia: ['Black-eyed beans (lobia, dry)', 'legume', [336, 23.5, 60, 1.3, 11], '', DAL_U],
+  horse_gram: ['Horse gram (kulith, dry)', 'legume', [321, 22, 57, 0.5, 5], '', DAL_U],
+  toor_dal: ['Toor dal', 'legume', [343, 22, 63, 1.5, 15], '', DAL_U],
+  moong_dal: ['Yellow moong dal', 'legume', [348, 24, 60, 1.2, 8], '', DAL_U],
+  masoor_dal: ['Masoor dal', 'legume', [352, 25, 63, 1, 11], '', DAL_U],
+  chana_dal: ['Chana dal', 'legume', [360, 21, 60, 5.6, 12], '', DAL_U],
+  urad_dal: ['Split urad dal', 'legume', [341, 25, 59, 1.6, 18], '', DAL_U],
+  urad_whole: ['Whole black urad', 'legume', [341, 25, 59, 1.6, 18], '', DAL_U],
+  makhana: ['Makhana (fox nuts)', 'protein', [347, 9.7, 77, 0.1, 14.5], 'V', { cup: 32 }],
+
+  // ---------- grains & flours ----------
+  basmati_rice: ['Basmati rice', 'grain', [360, 7, 79, 0.6, 1.3], '', GRAIN_U],
+  sona_masoori: ['Sona masoori rice', 'grain', [360, 6.8, 79, 0.5, 1.2], '', GRAIN_U],
+  idli_rice: ['Idli / parboiled rice', 'grain', [355, 7, 78, 0.6, 1.5], '', GRAIN_U],
+  brown_rice: ['Brown rice', 'grain', [362, 7.5, 76, 2.7, 3.4], '', GRAIN_U],
+  poha: ['Thick poha (flattened rice)', 'grain', [346, 6.6, 77, 1.2, 3], '', { cup: 90 }],
+  sabudana: ['Sabudana (tapioca pearls)', 'grain', [358, 0.2, 89, 0, 0.9], 'V', { cup: 160 }],
+  semolina: ['Semolina (rava/sooji)', 'grain', [360, 12.7, 73, 1, 3.9], 'G', { tbsp: 10, cup: 170 }],
+  dalia: ['Broken wheat (dalia)', 'grain', [342, 12, 76, 1.3, 12], 'G', { cup: 150 }],
+  vermicelli: ['Vermicelli (semiya)', 'grain', [350, 12, 75, 1, 3], 'G', { cup: 80 }],
+  wheat_flour: ['Whole wheat flour (atta)', 'flour', [340, 13, 72, 2.5, 11], 'G', FLOUR_U],
+  maida: ['All-purpose flour (maida)', 'flour', [364, 10, 76, 1, 2.7], 'G', { tbsp: 8, cup: 125 }],
+  besan: ['Gram flour (besan)', 'flour', [387, 22, 58, 6.7, 11], '', { tsp: 2.5, tbsp: 7, cup: 92 }],
+  rice_flour: ['Rice flour', 'flour', [366, 6, 80, 1.4, 2.4], '', { tbsp: 9, cup: 158 }],
+  bajra_flour: ['Pearl millet flour (bajra)', 'flour', [361, 11.6, 67, 5, 11], '', FLOUR_U],
+  jowar_flour: ['Sorghum flour (jowar)', 'flour', [349, 10.4, 72, 1.9, 9.7], '', FLOUR_U],
+  ragi_flour: ['Finger millet flour (ragi)', 'flour', [328, 7.3, 72, 1.3, 11], '', FLOUR_U],
+  makki_flour: ['Maize flour (makki atta)', 'flour', [361, 7, 77, 3.9, 7], '', FLOUR_U],
+  kuttu_flour: ['Buckwheat flour (kuttu)', 'flour', [343, 13, 72, 3.4, 10], 'V', FLOUR_U],
+  rajgira_flour: ['Amaranth flour (rajgira)', 'flour', [371, 13.6, 65, 7, 6.7], 'V', FLOUR_U],
+  singhara_flour: ['Water chestnut flour (singhara)', 'flour', [350, 5, 80, 0.5, 4], 'V', FLOUR_U],
+  samak_rice: ['Barnyard millet (samak/vari rice)', 'grain', [341, 6.2, 65, 2.2, 9.8], 'V', GRAIN_U],
+  foxtail_millet: ['Foxtail millet', 'grain', [351, 12.3, 63, 4.3, 8], '', GRAIN_U],
+  little_millet: ['Little millet', 'grain', [341, 7.7, 65, 4.7, 7.6], '', GRAIN_U],
+  kodo_millet: ['Kodo millet', 'grain', [331, 8.3, 66, 1.4, 9], '', GRAIN_U],
+  oats: ['Rolled oats', 'grain', [389, 17, 66, 7, 10.6], '', { cup: 90, tbsp: 6 }],
+  quinoa: ['Quinoa', 'grain', [368, 14, 64, 6, 7], '', GRAIN_U],
+  cornflour: ['Cornflour (cornstarch)', 'flour', [381, 0.3, 91, 0.1, 0.9], '', { tbsp: 8, tsp: 2.7, cup: 128 }],
+  bread: ['Bread slices', 'bakery', [266, 9, 49, 3.3, 2.7], 'G', { pcs: 28 }],
+  pav: ['Pav (soft dinner rolls)', 'bakery', [280, 8.5, 52, 4, 2.5], 'GD', { pcs: 40 }],
+  noodles: ['Noodles', 'grain', [371, 13, 75, 1.5, 3], 'G', { pcs: 150 }],
+  breadcrumbs: ['Bread crumbs', 'bakery', [395, 13, 72, 5, 4.5], 'G', { tbsp: 7, cup: 110 }],
+  papdi: ['Papdi / flat puris', 'snack', [500, 8, 60, 25, 2], 'G', { pcs: 4 }],
+  pani_puri_shells: ['Pani puri shells', 'snack', [480, 8, 62, 22, 2], 'G', { pcs: 3 }],
+  sev: ['Nylon sev', 'snack', [530, 14, 47, 32, 6], '', { tbsp: 6, cup: 60 }],
+  puffed_rice: ['Puffed rice (kurmura)', 'grain', [402, 6, 90, 0.5, 1.7], '', { cup: 15 }],
+  boondi: ['Plain boondi', 'snack', [540, 10, 50, 34, 4], '', { tbsp: 6, cup: 50 }],
+  papad: ['Papad', 'snack', [370, 25, 59, 3, 18], '', { pcs: 12 }],
+  tortilla: ['Wheat rotis / wraps', 'bakery', [300, 9, 52, 7, 4], 'G', { pcs: 45 }],
+
+  // ---------- dairy ----------
+  milk: ['Full-fat milk', 'dairy', [61, 3.2, 4.8, 3.3, 0], 'DV', LIQ_U],
+  curd: ['Curd (plain yoghurt)', 'dairy', [61, 3.5, 4.7, 3.3, 0], 'DV', { tbsp: 15, cup: 245 }],
+  buttermilk: ['Buttermilk (chaas)', 'dairy', [40, 3.3, 4.8, 0.9, 0], 'DV', LIQ_U],
+  cream: ['Fresh cream', 'dairy', [340, 2, 3, 36, 0], 'DV', { tbsp: 15, cup: 240 }],
+  butter: ['Butter', 'dairy', [717, 0.9, 0.1, 81, 0], 'DV', { tsp: 5, tbsp: 14 }],
+  ghee: ['Ghee', 'fat', [900, 0, 0, 100, 0], 'DV', { tsp: 4.5, tbsp: 13, cup: 205 }],
+  khoya: ['Khoya (mawa)', 'dairy', [421, 14.6, 25, 31, 0], 'DV', { cup: 200 }],
+  condensed_milk: ['Sweetened condensed milk', 'dairy', [321, 8, 54, 8.7, 0], 'D', { tbsp: 20, cup: 300 }],
+  cheese: ['Processed cheese', 'dairy', [330, 18, 6, 26, 0], 'D', { pcs: 20, cup: 110, tbsp: 7 }],
+  hung_curd: ['Hung curd', 'dairy', [97, 9, 4, 5, 0], 'DV', { tbsp: 18, cup: 250 }],
+  // plant-based swaps
+  plant_yogurt: ['Plant-based yoghurt (coconut or cashew)', 'vegan', [110, 2, 8, 8, 0.5], '', { tbsp: 15, cup: 245 }],
+  cashew_cream: ['Cashew cream (soaked cashews blended)', 'vegan', [250, 7, 14, 19, 1], 'N', { tbsp: 16, cup: 240 }],
+  plant_milk: ['Unsweetened plant milk (almond/oat)', 'vegan', [40, 1, 6, 1.5, 0.3], '', LIQ_U],
+  vegan_butter: ['Plant-based butter', 'vegan', [700, 0, 0, 78, 0], '', { tsp: 5, tbsp: 14 }],
+
+  // ---------- nuts & seeds ----------
+  cashew: ['Cashews', 'nut', [553, 18, 30, 44, 3.3], 'NV', { tbsp: 9, cup: 130, pcs: 1.5 }],
+  almond: ['Almonds', 'nut', [579, 21, 22, 50, 12.5], 'NV', { tbsp: 9, cup: 140, pcs: 1.2 }],
+  pistachio: ['Pistachios', 'nut', [560, 20, 28, 45, 10], 'NV', { tbsp: 8, cup: 125 }],
+  peanuts: ['Roasted peanuts', 'nut', [567, 26, 16, 49, 8.5], 'PV', { tbsp: 9, cup: 145 }],
+  sesame: ['Sesame seeds', 'seed', [573, 17.7, 23, 49.7, 11.8], 'S', { tsp: 3, tbsp: 9, cup: 145 }],
+  poppy_seeds: ['Poppy seeds (khus khus / posto)', 'seed', [525, 18, 28, 42, 19.5], '', { tsp: 3, tbsp: 9 }],
+  flaxseed: ['Flaxseeds (alsi)', 'seed', [534, 18, 29, 42, 27], '', { tbsp: 10, cup: 150 }],
+  melon_seeds: ['Melon seeds (magaz)', 'seed', [557, 28, 15, 47, 4], '', { tbsp: 9, cup: 140 }],
+  desiccated_coconut: ['Desiccated coconut', 'nut', [660, 6.9, 24, 65, 16], 'V', { tbsp: 5, cup: 80 }],
+  coconut: ['Fresh grated coconut', 'nut', [354, 3.3, 15, 33, 9], 'V', { tbsp: 6, cup: 80 }],
+  coconut_milk: ['Coconut milk', 'liquid', [230, 2.3, 6, 24, 2], '', LIQ_U],
+
+  // ---------- fats ----------
+  oil: ['Cooking oil', 'fat', [884, 0, 0, 100, 0], '', OIL_U],
+  groundnut_oil: ['Groundnut oil', 'fat', [884, 0, 0, 100, 0], 'V', OIL_U],
+  mustard_oil: ['Mustard oil', 'fat', [884, 0, 0, 100, 0], '', OIL_U],
+  coconut_oil: ['Coconut oil', 'fat', [892, 0, 0, 99, 0], 'V', OIL_U],
+  sesame_oil: ['Gingelly (sesame) oil', 'fat', [884, 0, 0, 100, 0], 'S', OIL_U],
+
+  // ---------- whole & ground spices ----------
+  salt: ['Salt', 'seasoning', [0, 0, 0, 0, 0], '', S_U],
+  rock_salt: ['Sendha namak (rock salt)', 'seasoning', [0, 0, 0, 0, 0], 'V', S_U],
+  black_salt: ['Black salt (kala namak)', 'seasoning', [0, 0, 0, 0, 0], '', S_U],
+  cumin: ['Cumin seeds', 'spice', SPICE, 'V', S_U],
+  mustard_seeds: ['Mustard seeds', 'spice', SPICE, '', S_U],
+  hing: ['Asafoetida (hing)', 'spice', SPICE, '', S_U],
+  turmeric: ['Turmeric powder', 'spice', SPICE, '', S_U],
+  red_chili_powder: ['Red chilli powder', 'spice', SPICE, 'V', S_U],
+  kashmiri_chili: ['Kashmiri red chilli powder', 'spice', SPICE, 'V', S_U],
+  coriander_powder: ['Coriander powder', 'spice', SPICE, '', S_U],
+  cumin_powder: ['Roasted cumin powder', 'spice', SPICE, 'V', S_U],
+  garam_masala: ['Garam masala', 'spice', SPICE, '', S_U],
+  kasuri_methi: ['Kasuri methi (dried fenugreek)', 'spice', SPICE, '', S_U],
+  amchur: ['Dry mango powder (amchur)', 'spice', SPICE, '', S_U],
+  chaat_masala: ['Chaat masala', 'spice', SPICE, '', S_U],
+  black_pepper: ['Black pepper', 'spice', SPICE, 'V', S_U],
+  fennel: ['Fennel seeds (saunf)', 'spice', SPICE, '', S_U],
+  fennel_powder: ['Fennel powder', 'spice', SPICE, '', S_U],
+  dry_ginger: ['Dry ginger powder (sonth)', 'spice', SPICE, 'V', S_U],
+  methi_seeds: ['Fenugreek seeds', 'spice', SPICE, '', { ...S_U, cup: 180 }],
+  nigella: ['Nigella seeds (kalonji)', 'spice', SPICE, '', S_U],
+  carom: ['Carom seeds (ajwain)', 'spice', SPICE, '', S_U],
+  panch_phoron: ['Panch phoron', 'spice', SPICE, '', S_U],
+  dry_red_chili: ['Dried red chillies', 'spice', SPICE, '', { pcs: 0.5 }],
+  bay_leaf: ['Bay leaf', 'spice', SPICE, '', { pcs: 0.2 }],
+  cinnamon: ['Cinnamon stick', 'spice', SPICE, '', { pcs: 1, inch: 1 }],
+  cloves: ['Cloves', 'spice', SPICE, '', { pcs: 0.1 }],
+  green_cardamom: ['Green cardamom', 'spice', SPICE, 'V', { pcs: 0.2 }],
+  cardamom_powder: ['Cardamom powder', 'spice', SPICE, 'V', S_U],
+  black_cardamom: ['Black cardamom', 'spice', SPICE, '', { pcs: 1 }],
+  star_anise: ['Star anise', 'spice', SPICE, '', { pcs: 0.5 }],
+  kalpasi: ['Kalpasi (black stone flower)', 'spice', SPICE, '', { tsp: 0.5 }],
+  saffron: ['Saffron strands', 'spice', SPICE, 'V', { pinch: 0.05 }],
+  nutmeg: ['Nutmeg powder', 'spice', SPICE, 'V', S_U],
+  urad_tempering: ['Urad dal (for tempering)', 'spice', [341, 25, 59, 1.6, 18], '', { ...S_U, cup: 200 }],
+  chana_tempering: ['Chana dal', 'spice', [360, 21, 60, 5.6, 12], '', { ...S_U, cup: 160 }],
+  sambar_powder: ['Sambar powder', 'spice', SPICE, '', S_U],
+  rasam_powder: ['Rasam powder', 'spice', SPICE, '', S_U],
+  goda_masala: ['Goda masala', 'spice', SPICE, 'S', S_U],
+  malvani_masala: ['Malvani masala', 'spice', SPICE, '', S_U],
+  kolhapuri_masala: ['Kolhapuri masala', 'spice', SPICE, 'S', S_U],
+  chettinad_masala: ['Chettinad masala (freshly roasted)', 'spice', SPICE, '', S_U],
+  xacuti_masala: ['Xacuti masala (roasted coconut-spice blend)', 'spice', SPICE, '', S_U],
+  pav_bhaji_masala: ['Pav bhaji masala', 'spice', SPICE, '', S_U],
+  chole_masala: ['Chole masala', 'spice', SPICE, '', S_U],
+  kitchen_king: ['Kitchen king masala', 'spice', SPICE, '', S_U],
+  tandoori_masala: ['Tandoori masala', 'spice', SPICE, '', S_U],
+  biryani_masala: ['Biryani masala', 'spice', SPICE, '', S_U],
+  kewra: ['Kewra water', 'flavouring', [0, 0, 0, 0, 0], '', { tsp: 5 }],
+  rose_water: ['Rose water', 'flavouring', [0, 0, 0, 0, 0], 'V', { tsp: 5, tbsp: 15 }],
+  vanilla: ['Vanilla extract', 'flavouring', [288, 0, 13, 0, 0], '', { tsp: 4 }],
+  cocoa: ['Cocoa powder', 'flavouring', [228, 20, 58, 14, 33], '', { tbsp: 5 }],
+  tea_leaves: ['Assam tea leaves', 'beverage', [0, 0, 0, 0, 0], '', { tsp: 2.5 }],
+  coffee: ['Filter coffee decoction powder', 'beverage', [0, 0, 0, 0, 0], '', { tbsp: 6 }],
+
+  // ---------- souring / sweetening / sauces ----------
+  tamarind: ['Tamarind pulp', 'souring', [239, 2.8, 62, 0.6, 5], '', { tsp: 6, tbsp: 18, cup: 280 }],
+  kokum: ['Kokum petals', 'souring', [60, 1, 14, 0.5, 3], 'V', { pcs: 2 }],
+  jaggery: ['Jaggery', 'sweetener', [383, 0.4, 98, 0.1, 0], 'V', { tsp: 5, tbsp: 15, cup: 200 }],
+  sugar: ['Sugar', 'sweetener', [387, 0, 100, 0, 0], 'V', { tsp: 4, tbsp: 12.5, cup: 200 }],
+  date_syrup: ['Date syrup / date paste', 'sweetener', [280, 1.5, 75, 0.2, 3], 'V', { tbsp: 20, cup: 320 }],
+  tomato_puree: ['Tomato purée', 'vegetable', [38, 1.6, 9, 0.2, 1.9], 'V', { tbsp: 16, cup: 250 }],
+  soy_sauce: ['Soy sauce', 'sauce', [53, 8, 5, 0.6, 0.8], 'YG', { tsp: 5, tbsp: 16 }],
+  vinegar: ['Vinegar', 'sauce', [18, 0, 0, 0, 0], '', { tsp: 5, tbsp: 15 }],
+  chili_sauce: ['Red chilli sauce', 'sauce', [93, 1.9, 19, 0.5, 2], 'O', { tbsp: 16 }],
+  schezwan_sauce: ['Schezwan sauce (vegetarian)', 'sauce', [150, 2, 14, 9, 2], 'O', { tbsp: 16 }],
+  tomato_ketchup: ['Tomato ketchup', 'sauce', [112, 1.7, 26, 0.1, 0.3], '', { tbsp: 17 }],
+  green_chutney: ['Green chutney (coriander-mint)', 'sauce', [40, 2, 6, 1, 3], '', { tbsp: 15 }],
+  imli_chutney: ['Sweet tamarind-date chutney', 'sauce', [220, 1, 55, 0.3, 2], '', { tbsp: 20 }],
+  baking_soda: ['Baking soda', 'leavening', [0, 0, 0, 0, 0], '', S_U],
+  fruit_salt: ['Fruit salt (Eno)', 'leavening', [0, 0, 0, 0, 0], '', { tsp: 5 }],
+  yeast: ['Instant yeast', 'leavening', [325, 40, 41, 7.6, 27], '', { tsp: 3 }],
+  citric_acid: ['Citric acid', 'souring', [0, 0, 0, 0, 0], '', { tsp: 4 }],
+  water: ['Water', 'liquid', [0, 0, 0, 0, 0], 'V', LIQ_U],
+  ice: ['Ice cubes', 'liquid', [0, 0, 0, 0, 0], 'V', { cup: 200, pcs: 20 }],
+  soda: ['Chilled soda water', 'liquid', [0, 0, 0, 0, 0], '', LIQ_U],
+};
+
+const TAGS = { D: 'dairy', N: 'tree_nuts', P: 'peanut', G: 'gluten', S: 'sesame', Y: 'soy' };
+
+const INGREDIENTS = {};
+for (const [key, [name, category, n, tags, units]] of Object.entries(RAW)) {
+  INGREDIENTS[key] = {
+    key,
+    name,
+    category,
+    per100g: { kcal: n[0], protein: n[1], carbs: n[2], fat: n[3], fiber: n[4] },
+    tags: tags.split(''),
+    allergens: tags.split('').filter((t) => TAGS[t]).map((t) => TAGS[t]),
+    units: { g: 1, kg: 1000, ml: 1, l: 1000, ...units },
+  };
+}
+
+function ing(key) {
+  const i = INGREDIENTS[key];
+  if (!i) throw new Error(`Unknown ingredient: ${key}`);
+  return i;
+}
+
+module.exports = { INGREDIENTS, ing };
