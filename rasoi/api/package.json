@@ -1,0 +1,38 @@
+{
+  "name": "indian-veg-recipes-api",
+  "version": "1.0.0",
+  "description": "REST API with 100,000 Indian vegetarian recipes — search, diet filters, what-can-I-cook, nutrition estimates.",
+  "main": "src/server.js",
+  "scripts": {
+    "build-db": "node scripts/build-db.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "validate": "node scripts/validate.js",
+    "export:ndjson": "node scripts/export.js ndjson",
+    "export:json": "node scripts/export.js json",
+    "export:mysql": "node scripts/export.js mysql",
+    "export:csv": "node scripts/export.js csv",
+    "postinstall": "node -e \"require('fs').existsSync('data/recipes.db')||require('./scripts/build-db.js')\""
+  },
+  "keywords": [
+    "recipes",
+    "indian",
+    "vegetarian",
+    "rest-api",
+    "jain",
+    "vegan"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "compression": "^1.8.2",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
