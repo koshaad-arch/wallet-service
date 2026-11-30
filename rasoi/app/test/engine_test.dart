@@ -62,6 +62,32 @@ void main() {
     }
   }, skip: !dbFile.existsSync());
 
+  test('Gujarati family gets Gujarati home-style meals', () async {
+    const guj = ['Gujarati', 'Kathiawadi', 'Surti', 'Kutchi'];
+    for (final meal in ['lunch', 'dinner']) {
+      final r = await engine.suggestMeals(
+        meal: meal,
+        have: ['aloo', 'tamatar', 'dahi', 'pyaz'],
+        adults: 2,
+        kids: 1,
+        seed: 'gujarati-$meal',
+        count: 4,
+        filters: {'home_cuisine': 'gujarati'},
+      );
+      expect(r.meals, isNotEmpty, reason: meal);
+      for (final m in r.meals) {
+        final shaak = m.items.where((i) => i.role == 'Shaak' || i.role == 'Dal' || i.role == 'Khichdi' || i.role == 'Thepla');
+        for (final i in shaak) {
+          expect(guj.contains(i.recipe.cuisine), isTrue, reason: '${m.title}: ${i.recipe.name} (${i.recipe.cuisine})');
+        }
+        // everyday versions, not millet / multigrain experiments
+        expect(m.items.any((i) => RegExp('Millet|Quinoa|Multigrain').hasMatch(i.recipe.name)), isFalse, reason: m.title);
+      }
+      // ignore: avoid_print
+      print('$meal: ${r.meals.map((m) => '${m.title} = ${m.items.map((i) => i.recipe.name).join(' + ')}').join('  ||  ')}');
+    }
+  }, skip: !dbFile.existsSync());
+
   test('ingredients and taxonomy', () async {
     final ings = await engine.ingredients();
     expect(ings.length, greaterThan(200));

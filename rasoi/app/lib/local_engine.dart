@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import 'api.dart';
+import 'cuisines.dart';
 import 'models.dart';
 
 /// Runs the recipe "API" entirely on the phone, against the bundled SQLite file.
@@ -143,6 +144,7 @@ class LocalEngine implements RecipeService {
     List<String>? courses,
     List<String>? names,
     String? zone,
+    List<String>? cuisines,
   }) async {
     final w = <String>[];
     final a = <Object?>[];
@@ -161,6 +163,7 @@ class LocalEngine implements RecipeService {
     if (categories != null) inList('r.category', categories, nocase: false);
     if (courses != null) inList('r.course', courses, nocase: false);
     if (names != null) inList('r.name', names, nocase: false);
+    if (cuisines != null && cuisines.isNotEmpty) inList('r.cuisine', cuisines, nocase: false);
     if (zone != null) {
       w.add('r.zone = ?');
       a.add(zone);
@@ -481,8 +484,157 @@ class LocalEngine implements RecipeService {
     ],
   };
 
-  static const _exotic =
-      "(r.name LIKE '%Millet%' OR r.name LIKE '%Quinoa%' OR r.name LIKE '%Brown%' OR r.name LIKE '%Dalia %' OR r.name LIKE '%Samak%')";
+  static const _rotli = ['Phulka', 'Ghee Phulka'];
+  static const _rotla = ['Bajra Rotla', 'Jowar Bhakri'];
+  static const _bhaat = ['Jeera Rice'];
+  static const _chapatiBhakri = ['Phulka', 'Ghee Phulka', 'Jowar Bhakri', 'Rice Bhakri'];
+  static const _farsan = ['Dhokla', 'Khandvi', 'Muthia'];
+  static const _chai = ['Chai'];
+  static const _pChai = ['Masala Chai', 'Adrak Chai', 'Elaichi Chai'];
+  static const _pChaas = ['Masala Chaas', 'Jeera Chaas'];
+  static const _pFarsan = ['Khaman Dhokla', 'Methi Muthia', 'Dudhi Muthia', 'Khandvi', 'White Dhokla%'];
+  static const _pThepla = ['Methi Thepla', 'Dudhi Thepla', 'Palak Thepla'];
+  static const _pGujDal = ['%Khatti Meethi Toor Dal', '%Khatti Meethi Tamatar Toor Dal', '%Toor Dal%'];
+  static const _pKadhi = ['Gujarati Kadhi', 'Gujarati Pakora Kadhi', 'Gujarati Bhindi Kadhi'];
+  static const _pKhichdi = ['%Vaghareli Moong Dal Khichdi', '%Vaghareli Toor Dal Khichdi', '%Moong Dal Khichdi'];
+  static const _pPoha = ['Gujarati Bataka Poha', 'Gujarati Bataka Tomato Poha', 'Kanda Poha', 'Batata Poha', 'Kanda Matar Poha'];
+  static const _pStreet = ['Vada Pav', 'Kutchi Dabeli', 'Sev Puri', 'Bhel Puri', 'Pav Bhaji', 'Puneri Misal Pav', 'Dahi Puri', 'Ragda Pattice'];
+  static const _pPavNight = ['Pav Bhaji', 'Puneri Misal Pav', 'Usal Pav', 'Ragda Pav', 'Khada Pav Bhaji'];
+  static const _pRaita = ['%Kheera%', '%Boondi%', '%Kakdi%'];
+  static const _pAmti = ['%Toor Dal Amti', 'Varan%', '%Amti'];
+
+  /// Home-style meal patterns for specific cuisines. `local: true` keeps a dish within the chosen cuisine.
+  static final Map<String, Map<String, List<_Template>>> _regional = {
+    'gujarati': {
+      'lunch': [
+        _Template('Gujarati Thali', [
+          _Slot('Shaak', categories: ['Dry Sabzi', 'Curry'], local: true, match: true),
+          _Slot('Dal', categories: ['Dal'], local: true, match: true, prefer: _pGujDal),
+          _Slot('Rotli', names: _rotli),
+          _Slot('Farsan', categories: _farsan, prefer: _pFarsan),
+          _Slot('Chaas', categories: ['Chaas'], prefer: _pChaas),
+        ]),
+        _Template('Rotli, Shaak, Kadhi & Bhaat', [
+          _Slot('Shaak', categories: ['Dry Sabzi', 'Curry'], local: true, match: true),
+          _Slot('Kadhi', categories: ['Kadhi'], local: true, prefer: _pKadhi),
+          _Slot('Rotli', names: _rotli),
+          _Slot('Bhaat', names: _bhaat),
+        ]),
+        _Template('Kathiawadi Thali', [
+          _Slot('Shaak', categories: ['Dry Sabzi', 'Curry'], cuisines: ['Kathiawadi', 'Gujarati'], match: true),
+          _Slot('Rotla / Bhakri', names: _rotla),
+          _Slot('Khichdi', categories: ['Khichdi'], local: true, prefer: _pKhichdi),
+          _Slot('Chaas', categories: ['Chaas'], prefer: _pChaas),
+        ]),
+        _Template('Kadhi, Khichdi & Shaak', [
+          _Slot('Khichdi', categories: ['Khichdi'], local: true, match: true, prefer: _pKhichdi),
+          _Slot('Kadhi', categories: ['Kadhi'], local: true, prefer: _pKadhi),
+          _Slot('Shaak', categories: ['Dry Sabzi'], local: true, match: true),
+        ]),
+      ],
+      'dinner': [
+        _Template('Khichdi & Kadhi', [
+          _Slot('Khichdi', categories: ['Khichdi'], local: true, match: true, prefer: _pKhichdi),
+          _Slot('Kadhi', categories: ['Kadhi'], local: true, prefer: _pKadhi),
+          _Slot('Athanu (pickle)', categories: ['Pickle'], local: true),
+        ]),
+        _Template('Thepla & Shaak', [
+          _Slot('Thepla', categories: ['Thepla'], local: true, match: true, prefer: _pThepla),
+          _Slot('Shaak', categories: ['Dry Sabzi'], local: true, match: true),
+          _Slot('Raita', categories: ['Raita'], local: true, prefer: _pRaita),
+        ]),
+        _Template('Rotla & Shaak', [
+          _Slot('Shaak', categories: ['Dry Sabzi', 'Curry'], local: true, match: true),
+          _Slot('Rotla / Bhakri', names: _rotla),
+          _Slot('Chaas', categories: ['Chaas'], prefer: _pChaas),
+        ]),
+        _Template('Light Farsan Dinner', [
+          _Slot('Farsan', categories: _farsan, match: true, prefer: _pFarsan),
+          _Slot('Kadhi', categories: ['Kadhi'], local: true, prefer: _pKadhi),
+        ]),
+      ],
+      'breakfast': [
+        _Template('Thepla & Chai', [
+          _Slot('Thepla', categories: ['Thepla'], local: true, match: true, prefer: _pThepla),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+        _Template('Bataka Poha & Chai', [
+          _Slot('Poha', categories: ['Poha'], local: true, match: true, prefer: _pPoha),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+        _Template('Khaman / Muthia & Chai', [
+          _Slot('Farsan', categories: _farsan, match: true, prefer: _pFarsan),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+      ],
+      'snack': [
+        _Template('Farsan & Chai', [
+          _Slot('Farsan', categories: _farsan, match: true, prefer: _pFarsan),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+        _Template('Mumbai Street Snack', [
+          _Slot('Street food', categories: ['Street Food', 'Chaat'], match: true, prefer: _pStreet),
+          _Slot('Chai / Chaas', categories: ['Chai', 'Chaas'], prefer: [..._pChai, ..._pChaas]),
+        ]),
+      ],
+    },
+    'maharashtrian': {
+      'lunch': [
+        _Template('Maharashtrian Thali', [
+          _Slot('Bhaji', categories: ['Dry Sabzi'], local: true, match: true),
+          _Slot('Amti / Varan', categories: ['Dal'], local: true, match: true, prefer: _pAmti),
+          _Slot('Chapati / Bhakri', names: _chapatiBhakri),
+          _Slot('Koshimbir', categories: ['Salad', 'Raita'], local: true),
+        ]),
+        _Template('Usal & Bhakri', [
+          _Slot('Usal', categories: ['Legume Curry'], local: true, match: true),
+          _Slot('Bhakri', names: ['Jowar Bhakri', 'Rice Bhakri']),
+          _Slot('Koshimbir', categories: ['Salad', 'Raita'], local: true),
+        ]),
+        _Template('Rassa & Bhaat', [
+          _Slot('Rassa', categories: ['Curry'], local: true, match: true),
+          _Slot('Bhaat', names: _bhaat),
+          _Slot('Koshimbir', categories: ['Salad', 'Raita'], local: true),
+        ]),
+      ],
+      'dinner': [
+        _Template('Varan Bhaat & Bhaji', [
+          _Slot('Bhaji', categories: ['Dry Sabzi'], local: true, match: true),
+          _Slot('Varan / Amti', categories: ['Dal'], local: true, prefer: _pAmti),
+          _Slot('Bhaat', names: _bhaat),
+        ]),
+        _Template('Mumbai Pav Night', [
+          _Slot('Pav dish', categories: ['Street Food'], local: true, match: true, prefer: _pPavNight),
+          _Slot('Chaas', categories: ['Chaas'], prefer: _pChaas),
+        ]),
+        _Template('Thalipeeth Dinner', [
+          _Slot('Thalipeeth', categories: ['Thalipeeth'], match: true),
+          _Slot('Dahi / Koshimbir', categories: ['Raita', 'Salad'], local: true),
+        ]),
+      ],
+      'breakfast': [
+        _Template('Poha & Chai', [
+          _Slot('Poha', categories: ['Poha'], local: true, match: true, prefer: _pPoha),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+        _Template('Thalipeeth & Chai', [
+          _Slot('Thalipeeth', categories: ['Thalipeeth'], match: true),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+      ],
+      'snack': [
+        _Template('Mumbai Street Snack', [
+          _Slot('Street food', categories: ['Street Food', 'Chaat', 'Vada'], match: true, prefer: _pStreet),
+          _Slot('Chai', categories: _chai, prefer: _pChai),
+        ]),
+      ],
+    },
+  };
+
+  static const _exotic = "(r.name LIKE '%Millet%' OR r.name LIKE '%Quinoa%' OR r.name LIKE '%Brown%' OR r.name LIKE '%Dalia %' "
+      "OR r.name LIKE '%Samak%' OR r.name LIKE '%Multigrain%' OR r.name LIKE 'Ragi %' OR r.name LIKE 'Oats %' "
+      "OR (r.name LIKE 'Missi %' AND r.name != 'Missi Roti') OR (r.name LIKE 'Jowar %' AND r.name != 'Jowar Bhakri') "
+      "OR (r.name LIKE 'Bajra %' AND r.name != 'Bajra Rotla') OR r.name LIKE 'Rice Flour %' OR r.name LIKE 'Red Rice %' OR r.name LIKE 'Millet %')";
 
   Future<List<({Map<String, dynamic> doc, int matched})>> _pool(
     _Slot slot,
@@ -490,10 +642,12 @@ class LocalEngine implements RecipeService {
     Map<String, String?> filters,
     int seed, {
     bool requireMatch = false,
+    List<String>? cuisines,
   }) async {
-    final f = await _filters(filters, categories: slot.categories, courses: slot.courses, names: slot.names, zone: slot.zone);
+    final f = await _filters(filters,
+        categories: slot.categories, courses: slot.courses, names: slot.names, zone: slot.zone, cuisines: cuisines);
     final mult = (seed % 9973) + 7;
-    final exoticOk = (await _keysFor(have.toSet())).any((k) => RegExp('millet|quinoa|brown_rice|dalia|samak').hasMatch(k));
+    final exoticOk = (await _keysFor(have.toSet())).any((k) => RegExp('millet|quinoa|brown_rice|dalia|samak|ragi|oats|jowar|bajra').hasMatch(k));
     final join = have.isEmpty
         ? ''
         : 'LEFT JOIN (SELECT recipe_id, COUNT(*) matched FROM recipe_ingredients WHERE ingredient_id IN (${have.join(',')}) '
@@ -501,10 +655,15 @@ class LocalEngine implements RecipeService {
     final matched = have.isEmpty ? '0' : 'COALESCE(m.matched, 0)';
     var where = f.where;
     if (requireMatch && have.isNotEmpty) where = where.isEmpty ? 'WHERE m.matched >= 1' : '$where AND m.matched >= 1';
+    final prefer = slot.prefer ?? const <String>[];
+    final preferExpr = prefer.isEmpty ? '0' : '(${prefer.map((_) => 'r.name LIKE ?').join(' OR ')})';
+    final missingExpr = '(r.core_count - $matched)';
+    // main dishes: fewest missing ingredients first; sides: everyday favourites first
+    final head = slot.match ? '$missingExpr, $preferExpr DESC' : '$preferExpr DESC, $missingExpr';
     final rows = await db.rawQuery(
       'SELECT r.chunk, r.pos, $matched matched FROM recipes r $join $where '
-      'ORDER BY (r.core_count - $matched), ${exoticOk ? '0' : _exotic}, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
-      f.args,
+      'ORDER BY $head, ${exoticOk ? '0' : _exotic}, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
+      [...f.args, ...prefer],
     );
     final out = <({Map<String, dynamic> doc, int matched})>[];
     for (final r in rows) {
@@ -524,13 +683,22 @@ class LocalEngine implements RecipeService {
     String? seed,
     int count = 6,
   }) async {
-    final templates = _templates[meal] ?? _templates['lunch']!;
+    final group = cuisineById(filters['home_cuisine']);
+    final regional = _regional[group.id]?[meal];
+    final templates = regional ?? _templates[meal] ?? _templates['lunch']!;
+    List<String>? cuisinesFor(_Slot slot) {
+      if (slot.cuisines != null) return slot.cuisines;
+      if (group.cuisines.isEmpty) return null;
+      // regional templates mark local dishes explicitly; generic ones keep the main dishes in the cuisine
+      return (regional != null ? slot.local : slot.match) ? group.cuisines : null;
+    }
+
     final res = await _resolve(have);
     final haveIds = res.groups.expand((e) => e).toSet().toList();
     final haveKeys = await _keysFor(haveIds.toSet());
     final pantryKeys = await _keysFor(await _pantry());
     final servings = familyServings(adults, kids);
-    final f = <String, String?>{...filters};
+    final f = <String, String?>{...filters}..remove('home_cuisine');
     if (kidFriendly && kids > 0) {
       final cur = _int(f['spice_max']) ?? 5;
       f['spice_max'] = '${cur < 2 ? cur : 2}';
@@ -555,9 +723,14 @@ class LocalEngine implements RecipeService {
         final key = '${t.title}|${slot.role}';
         if (!pools.containsKey(key)) {
           final req = slot.match && haveIds.isNotEmpty;
-          var p = await _pool(slot, haveIds, f, s0 + i, requireMatch: req);
-          if (p.isEmpty && f['kind'] == 'base') p = await _pool(slot, haveIds, {...f, 'kind': null}, s0 + i, requireMatch: req);
-          if (p.isEmpty && req) p = await _pool(slot, haveIds, f, s0 + i);
+          final cz = cuisinesFor(slot);
+          var p = await _pool(slot, haveIds, f, s0 + i, requireMatch: req, cuisines: cz);
+          if (p.isEmpty && f['kind'] == 'base') {
+            p = await _pool(slot, haveIds, {...f, 'kind': null}, s0 + i, requireMatch: req, cuisines: cz);
+          }
+          if (p.isEmpty && req) p = await _pool(slot, haveIds, f, s0 + i, cuisines: cz);
+          if (p.isEmpty && cz != null) p = await _pool(slot, haveIds, f, s0 + i, requireMatch: req);
+          if (p.isEmpty && cz != null) p = await _pool(slot, haveIds, {...f, 'spice_max': null, 'max_calories': null}, s0 + i);
           pools[key] = p;
         }
         final p = pools[key]!.where((c) => !used.contains(toI(c.doc['id']))).toList();
@@ -604,8 +777,13 @@ class LocalEngine implements RecipeService {
 }
 
 class _Slot {
-  const _Slot(this.role, {this.categories, this.courses, this.names, this.zone, this.match = false});
+  const _Slot(this.role,
+      {this.categories, this.courses, this.names, this.zone, this.match = false, this.local = false, this.cuisines, this.prefer});
   final String role;
+  /// LIKE patterns for everyday favourites, ranked first (e.g. 'Methi Thepla', '%Toor Dal%').
+  final List<String>? prefer;
+  final bool local;
+  final List<String>? cuisines;
   final List<String>? categories;
   final List<String>? courses;
   final List<String>? names;

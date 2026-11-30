@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
+import '../cuisines.dart';
 import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
@@ -125,6 +126,7 @@ class _CookScreenState extends State<CookScreen> {
     state.setFamily(adults, kids);
     final filters = <String, String>{
       ...state.prefFilters,
+      'home_cuisine': state.homeCuisine,
       if (quick) 'max_time': '30',
       if (highProtein) 'min_protein': '12',
     };
@@ -283,6 +285,23 @@ class _CookScreenState extends State<CookScreen> {
                   ),
                 );
               }).toList(),
+            ),
+            const Divider(height: 28),
+            Text('Which cuisine?', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text('We will suggest home-style meals from this cuisine.', style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: kCuisineGroups
+                  .map((c) => ChoiceChip(
+                        avatar: Text(c.emoji),
+                        label: Text(c.label),
+                        selected: state.homeCuisine == c.id,
+                        onSelected: (_) => state.setHomeCuisine(c.id),
+                      ))
+                  .toList(),
             ),
             const Divider(height: 28),
             Text('Cooking for', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),

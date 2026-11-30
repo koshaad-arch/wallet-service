@@ -63,6 +63,7 @@ class AppState extends ChangeNotifier {
   int adults = 2;
   int kids = 0;
   bool kidFriendly = true;
+  String homeCuisine = 'gujarati'; // see cuisines.dart
   Set<String> diets = {};
   Set<String> allergies = {};
   ThemeMode themeMode = ThemeMode.system;
@@ -92,6 +93,7 @@ class AppState extends ChangeNotifier {
     adults = _prefs.getInt('adults') ?? 2;
     kids = _prefs.getInt('kids') ?? 0;
     kidFriendly = _prefs.getBool('kidFriendly') ?? true;
+    homeCuisine = _prefs.getString('homeCuisine') ?? 'gujarati';
     usePantry = _prefs.getBool('usePantry') ?? true;
     diets = (_prefs.getStringList('diets') ?? []).toSet();
     allergies = (_prefs.getStringList('allergies') ?? []).toSet();
@@ -149,6 +151,12 @@ class AppState extends ChangeNotifier {
     if (adults + kids == 0) adults = 1;
     _prefs.setInt('adults', adults);
     _prefs.setInt('kids', kids);
+    _changed();
+  }
+
+  void setHomeCuisine(String id) {
+    homeCuisine = id;
+    _prefs.setString('homeCuisine', id);
     _changed();
   }
 

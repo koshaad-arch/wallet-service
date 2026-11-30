@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../cuisines.dart';
 import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
@@ -79,7 +80,13 @@ class _ResultsScreenState extends State<ResultsScreen> {
       final r = await state.api.byIngredients(
         have: state.haveTerms,
         maxMissing: maxMissing,
-        filters: {...widget.filters, 'course': courses[widget.meal]!, if (widget.kids > 0 && state.kidFriendly) 'spice_max': '2'},
+        filters: {
+          ...widget.filters,
+          'course': courses[widget.meal]!,
+          if (widget.kids > 0 && state.kidFriendly) 'spice_max': '2',
+          if (cuisineById(widget.filters['home_cuisine']).cuisines.isNotEmpty)
+            'cuisine': cuisineById(widget.filters['home_cuisine']).cuisines.join(','),
+        },
         page: singlesPage + 1,
       );
       singles.addAll(r.items);
@@ -104,7 +111,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
       length: hasIngredients ? 2 : 1,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('${kMealEmoji[widget.meal]} ${kMealLabel[widget.meal]} for ${familyLabel(widget.adults, widget.kids)}'),
+          title: Text(
+            '${kMealEmoji[widget.meal]} ${cuisineById(widget.filters['home_cuisine']).id == 'any' ? '' : '${cuisineById(widget.filters['home_cuisine']).label} '}${kMealLabel[widget.meal]} · ${familyLabel(widget.adults, widget.kids)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           bottom: hasIngredients
               ? const TabBar(tabs: [Tab(text: 'Complete meals'), Tab(text: 'Single recipes')])
               : null,

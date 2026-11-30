@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../cuisines.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'pantry.dart';
@@ -71,6 +72,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           SwitchListTile(title: const Text('Mild spice when cooking for kids'), value: s.kidFriendly, onChanged: s.setKidFriendly),
+          header('Home cuisine'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: kCuisineGroups
+                  .map((c) => ChoiceChip(
+                        avatar: Text(c.emoji),
+                        label: Text(c.label),
+                        selected: s.homeCuisine == c.id,
+                        onSelected: (_) => s.setHomeCuisine(c.id),
+                      ))
+                  .toList(),
+            ),
+          ),
           header('Diet'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),

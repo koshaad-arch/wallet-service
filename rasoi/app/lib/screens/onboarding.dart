@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../cuisines.dart';
 import '../state.dart';
 import '../widgets.dart';
 
@@ -94,6 +95,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text('Home cuisine', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: kCuisineGroups
+                              .map((c) => ChoiceChip(
+                                    avatar: Text(c.emoji),
+                                    label: Text(c.label),
+                                    selected: state.homeCuisine == c.id,
+                                    onSelected: (_) => state.setHomeCuisine(c.id),
+                                  ))
+                              .toList(),
+                        ),
+                        const SizedBox(height: 20),
                         Text('Diet', style: theme.textTheme.titleMedium),
                         const SizedBox(height: 8),
                         Wrap(
