@@ -659,10 +659,11 @@ class LocalEngine implements RecipeService {
     final preferExpr = prefer.isEmpty ? '(r.id * 0)' : '(${prefer.map((_) => 'r.name LIKE ?').join(' OR ')})';
     final missingExpr = '(r.core_count - $matched)';
     // main dishes: fewest missing ingredients first; sides: everyday favourites first
-    final head = slot.match ? '$missingExpr, $preferExpr DESC' : '$preferExpr DESC, $missingExpr';
+    final exoticExpr = exoticOk ? '(r.id * 0)' : _exotic;
+    final head = slot.match ? '$missingExpr, $exoticExpr, $preferExpr DESC' : '$exoticExpr, $preferExpr DESC, $missingExpr';
     final rows = await db.rawQuery(
       'SELECT r.chunk, r.pos, $matched matched FROM recipes r $join $where '
-      'ORDER BY $head, ${exoticOk ? '(r.id * 0)' : _exotic}, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
+      'ORDER BY $head, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
       [...f.args, ...prefer],
     );
     final out = <({Map<String, dynamic> doc, int matched})>[];
