@@ -591,7 +591,7 @@ class LocalEngine implements RecipeService {
           _Slot('Chai', home: ['drink'], names: _chaiH),
         ]),
         _Template('Mumbai Snack', [
-          _Slot('Snack', home: ['nasto'], cuisines: ['Mumbai'], match: true),
+          _Slot('Snack', home: ['nasto', 'chaat'], cuisines: ['Mumbai'], match: true),
           _Slot('Chai', home: ['drink'], names: _chaiH),
         ]),
       ],
@@ -607,7 +607,7 @@ class LocalEngine implements RecipeService {
         _Template('Pithla Bhakri', [
           _Slot('Pithla', home: ['dal'], names: ['Pithla']),
           _Slot('Bhakri', home: ['bhakri'], cuisines: _mahC),
-          _Slot('Bhaji', home: ['shaak'], cuisines: _mahC, categories: ['Dry Sabzi'], match: true),
+          _Slot('Salad', home: ['side'], names: ['Kachumber']),
         ]),
         _Template('Usal & Chapati', [
           _Slot('Usal', home: ['dal'], names: ['Matki Usal']),
@@ -647,7 +647,7 @@ class LocalEngine implements RecipeService {
       ],
       'snack': [
         _Template('Mumbai Snack & Chai', [
-          _Slot('Snack', home: ['nasto'], cuisines: ['Mumbai'], match: true),
+          _Slot('Snack', home: ['nasto', 'chaat'], cuisines: ['Mumbai'], match: true),
           _Slot('Chai', home: ['drink'], names: _chaiH),
         ]),
       ],
@@ -968,8 +968,20 @@ class LocalEngine implements RecipeService {
           final homeOnly = p.where((c) => _isHome(c.doc)).toList();
           if (homeOnly.isNotEmpty) {
             // best ingredient match among home dishes, otherwise any of them
-            final best = homeOnly.map((c) => c.matched).fold<int>(0, (a, b) => a > b ? a : b);
-            final top = slot.match && best > 0 ? homeOnly.where((c) => c.matched == best).toList() : homeOnly;
+            // weight by how much of the dish is made of what the family has (bhinda → Bhinda Nu Shaak, not a dish with one tomato)
+            double share(Map<String, dynamic> d) {
+              var tot = 0.0, mine = 0.0;
+              for (final g in ((d['ingredients'] as List?) ?? const []).map((e) => toMap(e))) {
+                final gr = toI(g['grams']).toDouble();
+                if (g['key'] == 'water' || g['key'] == 'oil' || g['key'] == 'salt') continue;
+                tot += gr;
+                if (haveKeys.contains(g['key'])) mine += gr;
+              }
+              return tot == 0 ? 0 : mine / tot;
+            }
+            final scored = homeOnly.map((c) => (c: c, s: share(c.doc))).toList();
+            final best = scored.map((e) => e.s).fold<double>(0, (a, b) => a > b ? a : b);
+            final top = slot.match && best >= 0.15 ? scored.where((e) => e.s >= best * 0.75).map((e) => e.c).toList() : homeOnly;
             if (p.isNotEmpty) {
               items.add((doc: top[(next() * top.length).floor()].doc, slot: slot));
               continue;

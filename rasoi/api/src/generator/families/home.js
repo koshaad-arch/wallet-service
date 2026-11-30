@@ -217,11 +217,11 @@ const HOME = [
     ing: [['bread', 8, 'pcs'], ['butter', 2, 'tbsp', 'soft'], ['green_chutney', 4, 'tbsp'], ['potato', 2, 'pcs', 'boiled and sliced'], ['cucumber', 1, 'pcs', 'sliced'], ['tomato', 2, 'pcs', 'sliced'], ['onion', 1, 'pcs', 'thinly sliced (optional)'], ['chaat_masala', 1, 'tsp'], ['salt', 0.25, 'tsp']],
     steps: ['Spread butter and green chutney on every bread slice.', 'Layer potato, cucumber, tomato and onion on half the slices, sprinkling chaat masala and salt between layers.', 'Cover with the remaining slices, press gently and cut into four.', 'Toast in a sandwich maker if you like it grilled.'],
     tip: 'Butter edge to edge — it stops the chutney from making the bread soggy.', pairs: ['Chai', 'Ketchup'] }),
-  D({ name: 'Mumbai Bhel', en: 'Puffed rice chaat', c: 'Mumbai', role: 'nasto', cat: 'Chaat', main: 'Puffed rice', prep: 10, cook: 0, spice: 2, method: 'no_cook',
+  D({ name: 'Mumbai Bhel', en: 'Puffed rice chaat', c: 'Mumbai', role: 'chaat', cat: 'Chaat', main: 'Puffed rice', prep: 10, cook: 0, spice: 2, method: 'no_cook',
     ing: [['puffed_rice', 4, 'cup'], ['sev', 0.5, 'cup'], ['potato', 1, 'pcs', 'boiled and chopped'], ['onion', 1, 'pcs', 'finely chopped'], ['tomato', 1, 'pcs', 'finely chopped'], ['green_chutney', 2, 'tbsp'], ['imli_chutney', 3, 'tbsp'], ['chaat_masala', 1, 'tsp'], ['lemon', 1, 'tbsp', 'juice'], ['coriander_leaves', 2, 'tbsp', 'chopped']],
     steps: ['Put mamra, potato, onion and tomato in a large bowl.', 'Add both chutneys, chaat masala and lemon juice and toss quickly.', 'Top with sev and coriander and serve immediately.'],
     tip: 'Mix bhel only when everyone is at the table — it goes soggy in minutes.', pairs: ['Evening snack'] }),
-  D({ name: 'Mumbai Vada Pav', en: 'Spiced potato fritter in pav', c: 'Mumbai', role: 'nasto', cat: 'Street Food', main: 'Potato', prep: 15, cook: 20, spice: 2, diff: 'Medium', method: 'deep_fried',
+  D({ name: 'Mumbai Vada Pav', en: 'Spiced potato fritter in pav', c: 'Mumbai', role: 'chaat', cat: 'Street Food', main: 'Potato', prep: 15, cook: 20, spice: 2, diff: 'Medium', method: 'deep_fried',
     ing: [['potato', 4, 'pcs', 'boiled and mashed'], ['oil', 4, 'tbsp', 'plus more for deep-frying'], ['mustard_seeds', 0.5, 'tsp'], ['hing', 1, 'pinch'], ['curry_leaves', 1, 'sprig'], ['ginger', 1, 'tsp', 'grated'], ['garlic', 4, 'pcs', 'crushed'], ['green_chili', 3, 'pcs', 'crushed'], ['turmeric', 0.5, 'tsp'], ['salt', 1.5, 'tsp'], ['coriander_leaves', 2, 'tbsp', 'chopped'], ['besan', 1, 'cup'], ['red_chili_powder', 0.5, 'tsp'], ['baking_soda', 1, 'pinch'], ['water', 0.5, 'cup'], ['pav', 8, 'pcs'], ['green_chutney', 4, 'tbsp']],
     steps: ['Temper mustard seeds, hing and curry leaves in 1 tbsp oil; add ginger, garlic, chilli and turmeric, then the mashed potatoes, salt and coriander. Shape into 8 balls.', 'Whisk besan, chilli powder, soda, a pinch of salt and water into a thick batter.', 'Dip each ball in batter and deep-fry in hot oil until golden.', 'Slit the pav, spread green chutney (and dry garlic chutney if you have it), add a vada and press.'],
     tip: 'Fry a fried green chilli alongside — that is how Mumbai eats it.', pairs: ['Fried chilli', 'Chai'] }),
@@ -282,7 +282,7 @@ const home = {
     const state = h.c === 'Maharashtrian' || h.c === 'Mumbai' ? 'Maharashtra' : 'Gujarat';
     const course = h.course || {
       shaak: 'Main Course', dal: 'Main Course', kadhi: 'Main Course', onepot: 'Main Course', rotli: 'Bread', bhakri: 'Bread', thepla: 'Breakfast',
-      rice: 'Rice', khichdi: 'Rice', nasto: 'Breakfast', farsan: 'Snack', side: 'Side', drink: 'Beverage', sweet: 'Dessert',
+      rice: 'Rice', khichdi: 'Rice', nasto: 'Breakfast', chaat: 'Snack', farsan: 'Snack', side: 'Side', drink: 'Beverage', sweet: 'Dessert',
     }[h.role];
     const total = h.prep + h.cook;
     return {
