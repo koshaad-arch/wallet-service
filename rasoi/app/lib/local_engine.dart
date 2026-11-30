@@ -652,17 +652,17 @@ class LocalEngine implements RecipeService {
         ? ''
         : 'LEFT JOIN (SELECT recipe_id, COUNT(*) matched FROM recipe_ingredients WHERE ingredient_id IN (${have.join(',')}) '
             'AND ingredient_id NOT IN (SELECT id FROM ingredients WHERE is_pantry = 1) GROUP BY recipe_id) m ON m.recipe_id = r.id';
-    final matched = have.isEmpty ? '0' : 'COALESCE(m.matched, 0)';
+    final matched = have.isEmpty ? '(r.id * 0)' : 'COALESCE(m.matched, 0)';
     var where = f.where;
     if (requireMatch && have.isNotEmpty) where = where.isEmpty ? 'WHERE m.matched >= 1' : '$where AND m.matched >= 1';
     final prefer = slot.prefer ?? const <String>[];
-    final preferExpr = prefer.isEmpty ? '0' : '(${prefer.map((_) => 'r.name LIKE ?').join(' OR ')})';
+    final preferExpr = prefer.isEmpty ? '(r.id * 0)' : '(${prefer.map((_) => 'r.name LIKE ?').join(' OR ')})';
     final missingExpr = '(r.core_count - $matched)';
     // main dishes: fewest missing ingredients first; sides: everyday favourites first
     final head = slot.match ? '$missingExpr, $preferExpr DESC' : '$preferExpr DESC, $missingExpr';
     final rows = await db.rawQuery(
       'SELECT r.chunk, r.pos, $matched matched FROM recipes r $join $where '
-      'ORDER BY $head, ${exoticOk ? '0' : _exotic}, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
+      'ORDER BY $head, ${exoticOk ? '(r.id * 0)' : _exotic}, r.kind, $matched DESC, ((r.id * $mult) % 10007) LIMIT 40',
       [...f.args, ...prefer],
     );
     final out = <({Map<String, dynamic> doc, int matched})>[];
