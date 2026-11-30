@@ -9,7 +9,7 @@ import 'pantry.dart';
 import 'results.dart';
 import 'settings.dart';
 
-/// The main, one-page flow: ingredients → meal → family → suggestions.
+/// The main, one-page flow: cuisine → meal → family → (optional) ingredients → suggestions.
 class CookScreen extends StatefulWidget {
   const CookScreen({super.key});
   @override
@@ -37,6 +37,25 @@ const List<IngredientPick> kQuickAdd = [
   IngredientPick('sweet_corn', 'Corn'),
 ];
 
+const List<IngredientPick> kQuickAddGujarati = [
+  IngredientPick('potato', 'Bateta'),
+  IngredientPick('tomato', 'Tameta'),
+  IngredientPick('okra', 'Bhinda'),
+  IngredientPick('brinjal', 'Ringan'),
+  IngredientPick('bottle_gourd', 'Dudhi'),
+  IngredientPick('cabbage', 'Kobi'),
+  IngredientPick('french_beans', 'Fansi'),
+  IngredientPick('ivy_gourd', 'Tindora'),
+  IngredientPick('cauliflower', 'Flower'),
+  IngredientPick('methi_leaves', 'Methi'),
+  IngredientPick('ridge_gourd', 'Turiya'),
+  IngredientPick('cluster_beans', 'Gavar'),
+  IngredientPick('capsicum', 'Shimla mirch'),
+  IngredientPick('peas', 'Vatana'),
+  IngredientPick('curd', 'Dahi'),
+  IngredientPick('besan', 'Besan'),
+];
+
 class _CookScreenState extends State<CookScreen> {
   final text = TextEditingController();
   final focus = FocusNode();
@@ -45,7 +64,6 @@ class _CookScreenState extends State<CookScreen> {
   String meal = mealForNow();
   late int adults;
   late int kids;
-  bool quick = false;
   bool highProtein = false;
 
   @override
@@ -127,7 +145,7 @@ class _CookScreenState extends State<CookScreen> {
     final filters = <String, String>{
       ...state.prefFilters,
       'home_cuisine': state.homeCuisine,
-      if (quick) 'max_time': '30',
+      if (state.quickEasy) 'quick': 'true',
       if (highProtein) 'min_protein': '12',
     };
     Navigator.of(context).push(MaterialPageRoute(
@@ -140,7 +158,7 @@ class _CookScreenState extends State<CookScreen> {
     final state = AppScope.of(context);
     final theme = Theme.of(context);
     final suggestions = state.searchIngredients(text.text, limit: 6);
-    final quickLeft = kQuickAdd.where((p) => !state.current.contains(p)).take(12).toList();
+    final quickLeft = (state.homeCuisine == 'gujarati' ? kQuickAddGujarati : kQuickAdd).where((p) => !state.current.contains(p)).take(12).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -158,9 +176,85 @@ class _CookScreenState extends State<CookScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
           children: [
-            Text('What is in your kitchen?', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+            Text('1. Which cuisine?', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
-            Text('Type in English or Hindi — aloo, pyaz, bhindi… or tap the mic.', style: theme.textTheme.bodyMedium),
+            Text('We suggest everyday home food from this kitchen.', style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: kCuisineGroups
+                  .map((c) => ChoiceChip(
+                        avatar: Text(c.emoji),
+                        label: Text(c.label),
+                        selected: state.homeCuisine == c.id,
+                        onSelected: (_) => state.setHomeCuisine(c.id),
+                      ))
+                  .toList(),
+            ),
+            const Divider(height: 28),
+            Text('2. Which meal?', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            GridView.count(
+              crossAxisCount: 4,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 0.95,
+              children: ['breakfast', 'lunch', 'snack', 'dinner'].map((m) {
+                final sel = meal == m;
+                return Material(
+                  color: sel ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => setState(() => meal = m),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(kMealEmoji[m]!, style: const TextStyle(fontSize: 30)),
+                        const SizedBox(height: 4),
+                        Text(kMealLabel[m]!,
+                            style: theme.textTheme.labelLarge?.copyWith(color: sel ? theme.colorScheme.onPrimary : null)),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const Divider(height: 28),
+            Text('3. Cooking for', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+            CounterRow(label: 'Adults', icon: Icons.person, value: adults, onChanged: (v) => setState(() => adults = v)),
+            CounterRow(label: 'Kids', hint: 'Under 12 · smaller portions', icon: Icons.child_care, value: kids, onChanged: (v) => setState(() => kids = v)),
+            if (kids > 0)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Text('🌶️', style: TextStyle(fontSize: 22)),
+                title: const Text('Mild spice for kids'),
+                value: state.kidFriendly,
+                onChanged: state.setKidFriendly,
+              ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Text('⚡', style: TextStyle(fontSize: 22)),
+              title: const Text('Quick & easy'),
+              subtitle: const Text('Everyday dishes ready in 30 minutes, nothing to soak overnight'),
+              value: state.quickEasy,
+              onChanged: state.setQuickEasy,
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                FilterChip(label: const Text('💪 High protein'), selected: highProtein, onSelected: (v) => setState(() => highProtein = v)),
+                ...state.diets.map((d) => Chip(label: Text(kDietLabels[d] ?? d), avatar: const Icon(Icons.check, size: 16))),
+              ],
+            ),
+            const Divider(height: 28),
+            Text('4. What is in your fridge? (optional)', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text('Add vegetables you want to use up — bhinda, dudhi, ringan… or tap the mic. Skip it to just get ideas.', style: theme.textTheme.bodyMedium),
             const SizedBox(height: 12),
             TextField(
               controller: text,
@@ -254,76 +348,6 @@ class _CookScreenState extends State<CookScreen> {
                 icon: const Icon(Icons.edit, size: 18),
                 label: const Text('Edit pantry'),
               ),
-            ),
-            const Divider(height: 28),
-            Text('Which meal?', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 10),
-            GridView.count(
-              crossAxisCount: 4,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 0.95,
-              children: ['breakfast', 'lunch', 'snack', 'dinner'].map((m) {
-                final sel = meal == m;
-                return Material(
-                  color: sel ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => setState(() => meal = m),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(kMealEmoji[m]!, style: const TextStyle(fontSize: 30)),
-                        const SizedBox(height: 4),
-                        Text(kMealLabel[m]!,
-                            style: theme.textTheme.labelLarge?.copyWith(color: sel ? theme.colorScheme.onPrimary : null)),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const Divider(height: 28),
-            Text('Which cuisine?', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text('We will suggest home-style meals from this cuisine.', style: theme.textTheme.bodyMedium),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: kCuisineGroups
-                  .map((c) => ChoiceChip(
-                        avatar: Text(c.emoji),
-                        label: Text(c.label),
-                        selected: state.homeCuisine == c.id,
-                        onSelected: (_) => state.setHomeCuisine(c.id),
-                      ))
-                  .toList(),
-            ),
-            const Divider(height: 28),
-            Text('Cooking for', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-            CounterRow(label: 'Adults', icon: Icons.person, value: adults, onChanged: (v) => setState(() => adults = v)),
-            CounterRow(label: 'Kids', hint: 'Under 12 · smaller portions', icon: Icons.child_care, value: kids, onChanged: (v) => setState(() => kids = v)),
-            if (kids > 0)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Text('🌶️', style: TextStyle(fontSize: 22)),
-                title: const Text('Mild spice for kids'),
-                value: state.kidFriendly,
-                onChanged: state.setKidFriendly,
-              ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                FilterChip(label: const Text('⏱️ Under 30 min'), selected: quick, onSelected: (v) => setState(() => quick = v)),
-                FilterChip(label: const Text('💪 High protein'), selected: highProtein, onSelected: (v) => setState(() => highProtein = v)),
-                ...state.diets.map((d) => Chip(label: Text(kDietLabels[d] ?? d), avatar: const Icon(Icons.check, size: 16))),
-              ],
             ),
           ],
         ),

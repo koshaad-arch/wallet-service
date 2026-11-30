@@ -7,6 +7,10 @@ const { VEGETABLES } = require('./vegetables');
 const { INGREDIENTS } = require('./ingredients');
 
 const MANUAL = {
+  // Gujarati kitchen words
+  tameta: ['tomato'], bataka: ['potato'], lasan: ['garlic'], limbu: ['lemon'], limdo: ['curry_leaves'], kothmir: ['coriander_leaves'], marcha: ['green_chili'], mircha: ['green_chili'],
+  vatana: ['peas', 'white_peas'], 'lila vatana': ['peas'], 'safed vatana': ['white_peas'], mag: ['moong_whole', 'moong_dal'], 'mag ni dal': ['moong_dal'], chokha: ['sona_masoori', 'basmati_rice'], ghau: ['wheat_flour'], lot: ['wheat_flour'],
+  palak: ['spinach'], suran: ['yam'], shakkariya: ['sweet_potato'], galka: ['ridge_gourd'], karela: ['bitter_gourd'], kakdi: ['cucumber'], ringna: ['brinjal'], gajar: ['carrot'], mogri: ['radish'],
   rice: ['basmati_rice', 'sona_masoori', 'idli_rice'], chawal: ['basmati_rice', 'sona_masoori', 'idli_rice'], basmati: ['basmati_rice'],
   'brown rice': ['brown_rice'], dal: ['toor_dal', 'moong_dal', 'masoor_dal', 'chana_dal', 'urad_dal'], daal: ['toor_dal', 'moong_dal', 'masoor_dal', 'chana_dal'],
   arhar: ['toor_dal'], tuvar: ['toor_dal'], toor: ['toor_dal'], moong: ['moong_dal', 'moong_whole'], masoor: ['masoor_dal'], urad: ['urad_dal', 'urad_whole'],

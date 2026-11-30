@@ -62,29 +62,42 @@ void main() {
     }
   }, skip: !dbFile.existsSync());
 
-  test('Gujarati family gets Gujarati home-style meals', () async {
-    const guj = ['Gujarati', 'Kathiawadi', 'Surti', 'Kutchi'];
-    for (final meal in ['lunch', 'dinner']) {
-      final r = await engine.suggestMeals(
-        meal: meal,
-        have: ['aloo', 'tamatar', 'dahi', 'pyaz'],
-        adults: 2,
-        kids: 1,
-        seed: 'gujarati-$meal',
-        count: 4,
-        filters: {'home_cuisine': 'gujarati'},
-      );
-      expect(r.meals, isNotEmpty, reason: meal);
-      for (final m in r.meals) {
-        final shaak = m.items.where((i) => i.role == 'Shaak' || i.role == 'Dal' || i.role == 'Khichdi' || i.role == 'Thepla');
-        for (final i in shaak) {
-          expect(guj.contains(i.recipe.cuisine), isTrue, reason: '${m.title}: ${i.recipe.name} (${i.recipe.cuisine})');
+  test('Gujarati family gets quick, everyday Gujarati home food', () async {
+    for (final meal in ['breakfast', 'lunch', 'snack', 'dinner']) {
+      for (final have in [<String>[], ['bhinda', 'tameta', 'dahi']]) {
+        final r = await engine.suggestMeals(
+          meal: meal,
+          have: have,
+          adults: 2,
+          kids: 1,
+          seed: 'gujarati-$meal-${have.length}',
+          count: 4,
+          filters: {'home_cuisine': 'gujarati', 'quick': 'true'},
+        );
+        expect(r.meals, isNotEmpty, reason: meal);
+        for (final m in r.meals) {
+          for (final i in m.items) {
+            expect(i.recipe.tags.contains('home-classic'), isTrue, reason: '${m.title}: ${i.recipe.name}');
+            expect(i.recipe.totalMinutes, lessThanOrEqualTo(30), reason: '${m.title}: ${i.recipe.name}');
+          }
         }
-        // everyday versions, not millet / multigrain experiments
-        expect(m.items.any((i) => RegExp('Millet|Quinoa|Multigrain').hasMatch(i.recipe.name)), isFalse, reason: m.title);
+        // ignore: avoid_print
+        print('$meal ${have.join(',')}: ${r.meals.map((m) => '${m.title} = ${m.items.map((i) => i.recipe.name).join(' + ')}').join('  ||  ')}');
       }
+    }
+    // okra in the fridge → bhinda nu shaak shows up
+    final b = await engine.suggestMeals(meal: 'lunch', have: ['bhinda'], adults: 2, kids: 0, seed: 'b', count: 4,
+        filters: {'home_cuisine': 'gujarati', 'quick': 'true'});
+    expect(b.meals.expand((m) => m.items).any((i) => i.recipe.name == 'Bhinda Nu Shaak'), isTrue);
+  }, skip: !dbFile.existsSync());
+
+  test('Mumbai / Maharashtrian home meals', () async {
+    for (final meal in ['lunch', 'dinner']) {
+      final r = await engine.suggestMeals(meal: meal, have: const [], adults: 2, kids: 1, seed: 'mh-$meal', count: 4,
+          filters: {'home_cuisine': 'maharashtrian'});
+      expect(r.meals, isNotEmpty, reason: meal);
       // ignore: avoid_print
-      print('$meal: ${r.meals.map((m) => '${m.title} = ${m.items.map((i) => i.recipe.name).join(' + ')}').join('  ||  ')}');
+      print('MH $meal: ${r.meals.map((m) => '${m.title} = ${m.items.map((i) => i.recipe.name).join(' + ')}').join('  ||  ')}');
     }
   }, skip: !dbFile.existsSync());
 

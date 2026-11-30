@@ -38,7 +38,7 @@ CREATE TABLE recipes (
   kind INTEGER, base_id INTEGER,
   is_vegan INTEGER, is_jain INTEGER, is_no_onion_garlic INTEGER, is_gluten_free INTEGER, is_dairy_free INTEGER, is_nut_free INTEGER, is_vrat INTEGER,
   calories INTEGER, protein REAL, ingredient_count INTEGER, core_count INTEGER, no_wait INTEGER,
-  chunk INTEGER NOT NULL, pos INTEGER NOT NULL
+  chunk INTEGER NOT NULL, pos INTEGER NOT NULL, home_role TEXT
 );
 CREATE TABLE recipe_ingredients (ingredient_id INTEGER NOT NULL, recipe_id INTEGER NOT NULL, PRIMARY KEY (ingredient_id, recipe_id)) WITHOUT ROWID;
 CREATE TABLE recipe_tags (tag_id INTEGER NOT NULL, recipe_id INTEGER NOT NULL, PRIMARY KEY (tag_id, recipe_id)) WITHOUT ROWID;
@@ -64,7 +64,7 @@ const rows = src.prepare(`SELECT id, slug, name, cuisine, zone, course, category
   soak_time, ferment_time, data FROM recipes ORDER BY COALESCE(base_id, id), id`).all();
 
 const insR = db.prepare(`INSERT INTO recipes VALUES (@id,@slug,@name,@search,@cuisine,@zone,@course,@category,@total_time,@difficulty,@spice_level,@cooking_method,
-  @kind,@base_id,@is_vegan,@is_jain,@is_no_onion_garlic,@is_gluten_free,@is_dairy_free,@is_nut_free,@is_vrat,@calories,@protein,@ingredient_count,@core_count,@no_wait,@chunk,@pos)`);
+  @kind,@base_id,@is_vegan,@is_jain,@is_no_onion_garlic,@is_gluten_free,@is_dairy_free,@is_nut_free,@is_vrat,@calories,@protein,@ingredient_count,@core_count,@no_wait,@chunk,@pos,@home_role)`);
 const insRI = db.prepare('INSERT OR IGNORE INTO recipe_ingredients VALUES (?, ?)');
 const insRT = db.prepare('INSERT OR IGNORE INTO recipe_tags VALUES (?, ?)');
 const insC = db.prepare('INSERT INTO chunks VALUES (?, ?)');
@@ -78,7 +78,7 @@ db.transaction(() => {
     const search = [r.name, doc.english_name, r.category, r.cuisine, r.main_ingredient || doc.main_ingredient].join(' ').toLowerCase();
     insR.run({
       ...r, search, kind: r.kind === 'variant' ? 1 : 0, core_count: r.core_ingredient_count, no_wait: r.soak_time === 0 && r.ferment_time === 0 ? 1 : 0,
-      chunk, pos: buf.length,
+      chunk, pos: buf.length, home_role: ((doc.tags || []).find((t) => t.startsWith('role-')) || '').slice(5) || null,
     });
     buf.push(JSON.stringify(doc));
     for (const k of new Set(doc.ingredients.map((i) => i.key))) insRI.run(ingId.get(k), r.id);
@@ -97,6 +97,7 @@ CREATE INDEX r_category ON recipes(category);
 CREATE INDEX r_cuisine ON recipes(cuisine);
 CREATE INDEX r_base ON recipes(base_id);
 CREATE INDEX r_time ON recipes(total_time);
+CREATE INDEX r_home ON recipes(home_role);
 ANALYZE;
 `);
 db.close();

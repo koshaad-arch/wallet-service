@@ -64,6 +64,7 @@ class AppState extends ChangeNotifier {
   int kids = 0;
   bool kidFriendly = true;
   String homeCuisine = 'gujarati'; // see cuisines.dart
+  bool quickEasy = true; // everyday dishes ready in 30 minutes, no overnight soaking
   Set<String> diets = {};
   Set<String> allergies = {};
   ThemeMode themeMode = ThemeMode.system;
@@ -94,6 +95,7 @@ class AppState extends ChangeNotifier {
     kids = _prefs.getInt('kids') ?? 0;
     kidFriendly = _prefs.getBool('kidFriendly') ?? true;
     homeCuisine = _prefs.getString('homeCuisine') ?? 'gujarati';
+    quickEasy = _prefs.getBool('quickEasy') ?? true;
     usePantry = _prefs.getBool('usePantry') ?? true;
     diets = (_prefs.getStringList('diets') ?? []).toSet();
     allergies = (_prefs.getStringList('allergies') ?? []).toSet();
@@ -157,6 +159,12 @@ class AppState extends ChangeNotifier {
   void setHomeCuisine(String id) {
     homeCuisine = id;
     _prefs.setString('homeCuisine', id);
+    _changed();
+  }
+
+  void setQuickEasy(bool v) {
+    quickEasy = v;
+    _prefs.setBool('quickEasy', v);
     _changed();
   }
 

@@ -8,7 +8,7 @@ class CuisineGroup {
 }
 
 const List<CuisineGroup> kCuisineGroups = [
-  CuisineGroup('gujarati', 'Gujarati', '🥘', ['Gujarati', 'Kathiawadi', 'Surti', 'Kutchi']),
+  CuisineGroup('gujarati', 'Gujarati', '🥘', ['Gujarati', 'Kathiawadi', 'Surti', 'Kutchi', 'Mumbai']),
   CuisineGroup('maharashtrian', 'Maharashtrian / Mumbai', '🌊', [
     'Maharashtrian', 'Malvani', 'Kolhapuri', 'Khandeshi', 'Varhadi (Vidarbha)', 'Mumbai Street Food', 'Mumbai', 'Konkani (GSB)', 'Konkani', 'Konkan',
   ]),

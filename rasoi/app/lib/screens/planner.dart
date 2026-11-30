@@ -100,7 +100,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
       adults: s.adults,
       kids: s.kids,
       kidFriendly: s.kidFriendly,
-      filters: {...s.prefFilters, 'home_cuisine': s.homeCuisine},
+      filters: {...s.prefFilters, 'home_cuisine': s.homeCuisine, if (s.quickEasy) 'quick': 'true'},
       seed: '$day-$slot$salt',
       count: 1,
     );

@@ -2,7 +2,7 @@
 const { Invalid } = require('./recipe');
 const { spiceAdj } = require('./common');
 
-const FAMILY_FILES = ['sabzi', 'restaurant', 'dal', 'rice', 'breads', 'tiffin', 'snacks', 'sweets', 'sides', 'drinks', 'street'];
+const FAMILY_FILES = ['sabzi', 'restaurant', 'dal', 'rice', 'breads', 'tiffin', 'snacks', 'sweets', 'sides', 'drinks', 'street', 'home'];
 const FAMILIES = FAMILY_FILES.flatMap((f) => {
   try { return require(`./families/${f}`); } catch (e) { if (e.code === 'MODULE_NOT_FOUND' && e.message.includes(`families/${f}`)) return []; throw e; }
 });
