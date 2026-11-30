@@ -972,7 +972,7 @@ class LocalEngine implements RecipeService {
             double share(Map<String, dynamic> d) {
               var tot = 0.0, mine = 0.0;
               for (final g in ((d['ingredients'] as List?) ?? const []).map((e) => toMap(e))) {
-                final gr = toI(g['grams']).toDouble();
+                final gr = toI(g['approx_grams'] ?? g['grams']).toDouble();
                 if (g['key'] == 'water' || g['key'] == 'oil' || g['key'] == 'salt') continue;
                 tot += gr;
                 if (haveKeys.contains(g['key'])) mine += gr;
