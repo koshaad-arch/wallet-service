@@ -636,6 +636,15 @@ class LocalEngine implements RecipeService {
       "OR (r.name LIKE 'Missi %' AND r.name != 'Missi Roti') OR (r.name LIKE 'Jowar %' AND r.name != 'Jowar Bhakri') "
       "OR (r.name LIKE 'Bajra %' AND r.name != 'Bajra Rotla') OR r.name LIKE 'Rice Flour %' OR r.name LIKE 'Red Rice %' OR r.name LIKE 'Millet %')";
 
+  static final _exoticRe = RegExp(r'Millet|Quinoa|Brown|Dalia |Samak|Multigrain|^Ragi |^Oats |^Rice Flour |^Red Rice ');
+  static bool _isExotic(String n) {
+    if (_exoticRe.hasMatch(n)) return true;
+    if (n.startsWith('Missi ') && n != 'Missi Roti') return true;
+    if (n.startsWith('Jowar ') && n != 'Jowar Bhakri') return true;
+    if (n.startsWith('Bajra ') && n != 'Bajra Rotla') return true;
+    return false;
+  }
+
   Future<List<({Map<String, dynamic> doc, int matched})>> _pool(
     _Slot slot,
     List<int> have,
@@ -697,6 +706,7 @@ class LocalEngine implements RecipeService {
     final res = await _resolve(have);
     final haveIds = res.groups.expand((e) => e).toSet().toList();
     final haveKeys = await _keysFor(haveIds.toSet());
+    final exoticOk = haveKeys.any((k) => RegExp('millet|quinoa|brown_rice|dalia|samak|ragi|oats|jowar|bajra').hasMatch(k));
     final pantryKeys = await _keysFor(await _pantry());
     final servings = familyServings(adults, kids);
     final f = <String, String?>{...filters}..remove('home_cuisine');
@@ -734,7 +744,11 @@ class LocalEngine implements RecipeService {
           if (p.isEmpty && cz != null) p = await _pool(slot, haveIds, {...f, 'spice_max': null, 'max_calories': null}, s0 + i);
           pools[key] = p;
         }
-        final p = pools[key]!.where((c) => !used.contains(toI(c.doc['id']))).toList();
+        var p = pools[key]!.where((c) => !used.contains(toI(c.doc['id']))).toList();
+        if (!exoticOk) {
+          final plain = p.where((c) => !_isExotic(c.doc['name']?.toString() ?? '')).toList();
+          if (plain.isNotEmpty) p = plain;
+        }
         if (p.isEmpty) {
           if (slot.match) {
             ok = false;
